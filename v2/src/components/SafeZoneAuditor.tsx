@@ -16,11 +16,26 @@ export type AuditViolation = {
   detail: string;
 };
 
+export type RectBox = {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+};
+
+export type CaptionBoxTelemetry = RectBox & {
+  text: string;
+  opacity: number;
+  spanColors: string[];
+};
+
 export type AuditReport = {
   beatId: number;
   frame: number;
   checkedOverflowNodes: number;
   checkedSafeZoneNodes: number;
+  captionBoxes: CaptionBoxTelemetry[];
+  notificationRect: RectBox | null;
   violations: AuditViolation[];
 };
 
@@ -89,11 +104,51 @@ export const SafeZoneAuditor: React.FC<SafeZoneAuditorProps> = ({
       }
     }
 
+    const captionBoxes: CaptionBoxTelemetry[] = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-caption-box="true"]'),
+    ).map((el) => {
+      const rect = el.getBoundingClientRect();
+      const style = window.getComputedStyle(el);
+      const opacity = parseFloat(style.opacity || "1");
+      const colorSet = new Set<string>();
+      for (const span of Array.from(el.querySelectorAll<HTMLElement>("h1 span"))) {
+        if ((span.textContent || "").trim().length > 0) {
+          colorSet.add(window.getComputedStyle(span).color);
+        }
+      }
+      return {
+        left: (rect.left - rootRect.left) / scale,
+        top: (rect.top - rootRect.top) / scale,
+        right: (rect.right - rootRect.left) / scale,
+        bottom: (rect.bottom - rootRect.top) / scale,
+        text: (el.innerText || "").trim(),
+        opacity: Number.isFinite(opacity) ? opacity : 1,
+        spanColors: Array.from(colorSet),
+      };
+    });
+
+    const cardEl = document.querySelector<HTMLElement>('[data-notification-card="true"]');
+    const notificationRect: RectBox | null = cardEl
+      ? (() => {
+          const rect = cardEl.getBoundingClientRect();
+          const opacity = parseFloat(window.getComputedStyle(cardEl).opacity || "1");
+          if (opacity <= 0.05) return null;
+          return {
+            left: (rect.left - rootRect.left) / scale,
+            top: (rect.top - rootRect.top) / scale,
+            right: (rect.right - rootRect.left) / scale,
+            bottom: (rect.bottom - rootRect.top) / scale,
+          };
+        })()
+      : null;
+
     const report: AuditReport = {
       beatId,
       frame,
       checkedOverflowNodes: overflowNodes.length,
       checkedSafeZoneNodes: safeZoneNodes.length,
+      captionBoxes,
+      notificationRect,
       violations,
     };
 

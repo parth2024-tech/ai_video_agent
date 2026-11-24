@@ -34,6 +34,7 @@ export const NotificationCard: React.FC<NotificationCardProps> = ({ beat }) => {
   return (
     <div
       data-safe-zone-check="true"
+      data-notification-card="true"
       className="flex w-full items-center justify-between rounded-lg border px-5 py-4 backdrop-blur-md"
       style={{
         opacity,

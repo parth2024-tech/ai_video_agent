@@ -59,6 +59,7 @@ export const TechReelV2: React.FC<TechReelV2Props> = ({
           beat={activeBeat}
           beatProgress={beatProgress}
           words={timeline.words}
+          auditGeometry={auditSafeZone}
         />
       </AbsoluteFill>
 

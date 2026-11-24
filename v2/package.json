@@ -7,6 +7,7 @@
   "scripts": {
     "studio": "remotion studio src/index.ts",
     "validate:safezone": "tsx scripts/validate_safe_zone.ts",
+    "critic": "tsx scripts/run_critic.ts",
     "render:test": "tsx scripts/render_v2.ts --timeline schema/dummy_timeline.json --out out/test_5s_v2.mp4",
     "typecheck": "tsc --noEmit"
   },
@@ -24,9 +25,13 @@
     "zod": "^3.24.2"
   },
   "devDependencies": {
+    "@types/pixelmatch": "^5.2.6",
+    "@types/pngjs": "^6.0.5",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
     "@types/three": "^0.176.0",
+    "pixelmatch": "^8.0.0",
+    "pngjs": "^7.0.0",
     "tsx": "^4.19.3",
     "typescript": "^5.8.2"
   }

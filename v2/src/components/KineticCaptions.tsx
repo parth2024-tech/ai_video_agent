@@ -114,6 +114,7 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
   return (
     <div
       data-safe-zone-check="true"
+      data-caption-box="true"
       className="w-full"
       style={{
         opacity,

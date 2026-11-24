@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { ThreeCanvas } from "@remotion/three";
+import { useThree } from "@react-three/fiber";
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import type { Beat, WordTiming } from "../../schema/timeline";
 import { drawMacBookScreen } from "./screenCanvas";
@@ -9,10 +10,157 @@ type MacBookStage3DProps = {
   beat: Beat;
   beatProgress: number;
   words: WordTiming[];
+  auditGeometry?: boolean;
+};
+
+export type Rect2D = {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  width: number;
+  height: number;
+};
+
+export type GeometryTelemetry = {
+  frame: number;
+  beatId: number;
+  cameraMode: Beat["camera_mode"];
+  deviceRect: Rect2D;
+  outOfFrameCorners: number;
+  screenRect: Rect2D;
+  screenWidthRatio: number;
+  effectiveTextHeightPx: number;
 };
 
 const SCREEN_TEX_W = 1600;
 const SCREEN_TEX_H = 1000;
+const TERMINAL_BASE_FONT_PX = 23;
+const FRAME_MARGIN_PX = 16;
+
+function projectBoxToRect(
+  points: THREE.Vector3[],
+  camera: THREE.Camera,
+  viewportW: number,
+  viewportH: number,
+): { rect: Rect2D; cornersPx: Array<{ x: number; y: number }> } {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const cornersPx: Array<{ x: number; y: number }> = [];
+
+  for (const pt of points) {
+    const ndc = pt.clone().project(camera);
+    const x = (ndc.x * 0.5 + 0.5) * viewportW;
+    const y = (-ndc.y * 0.5 + 0.5) * viewportH;
+    cornersPx.push({ x, y });
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+
+  return {
+    rect: {
+      left: minX,
+      top: minY,
+      right: maxX,
+      bottom: maxY,
+      width: maxX - minX,
+      height: maxY - minY,
+    },
+    cornersPx,
+  };
+}
+
+const GeometryProbe: React.FC<{
+  enabled: boolean;
+  frame: number;
+  beatId: number;
+  cameraMode: Beat["camera_mode"];
+  viewportW: number;
+  viewportH: number;
+  laptopRef: React.RefObject<THREE.Group | null>;
+  screenRef: React.RefObject<THREE.Mesh | null>;
+}> = ({
+  enabled,
+  frame,
+  beatId,
+  cameraMode,
+  viewportW,
+  viewportH,
+  laptopRef,
+  screenRef,
+}) => {
+  const { camera, scene } = useThree();
+
+  useEffect(() => {
+    if (!enabled || !laptopRef.current || !screenRef.current) return;
+
+    scene.updateMatrixWorld(true);
+    camera.updateMatrixWorld(true);
+
+    const box = new THREE.Box3().setFromObject(laptopRef.current);
+    const corners = [
+      new THREE.Vector3(box.min.x, box.min.y, box.min.z),
+      new THREE.Vector3(box.min.x, box.min.y, box.max.z),
+      new THREE.Vector3(box.min.x, box.max.y, box.min.z),
+      new THREE.Vector3(box.min.x, box.max.y, box.max.z),
+      new THREE.Vector3(box.max.x, box.min.y, box.min.z),
+      new THREE.Vector3(box.max.x, box.min.y, box.max.z),
+      new THREE.Vector3(box.max.x, box.max.y, box.min.z),
+      new THREE.Vector3(box.max.x, box.max.y, box.max.z),
+    ];
+
+    const { rect: deviceRect, cornersPx } = projectBoxToRect(
+      corners,
+      camera,
+      viewportW,
+      viewportH,
+    );
+    const outOfFrameCorners = cornersPx.filter(
+      (c) =>
+        c.x < FRAME_MARGIN_PX ||
+        c.x > viewportW - FRAME_MARGIN_PX ||
+        c.y < FRAME_MARGIN_PX ||
+        c.y > viewportH - FRAME_MARGIN_PX,
+    ).length;
+
+    const screenHalfW = 3.16 / 2;
+    const screenHalfH = 1.94 / 2;
+    const screenCorners = [
+      new THREE.Vector3(-screenHalfW, -screenHalfH, 0),
+      new THREE.Vector3(screenHalfW, -screenHalfH, 0),
+      new THREE.Vector3(-screenHalfW, screenHalfH, 0),
+      new THREE.Vector3(screenHalfW, screenHalfH, 0),
+    ].map((v) => v.applyMatrix4(screenRef.current!.matrixWorld));
+
+    const { rect: screenRect } = projectBoxToRect(
+      screenCorners,
+      camera,
+      viewportW,
+      viewportH,
+    );
+    const screenWidthRatio = screenRect.width / viewportW;
+    const effectiveTextHeightPx =
+      (TERMINAL_BASE_FONT_PX * screenRect.height) / SCREEN_TEX_H;
+
+    const report: GeometryTelemetry = {
+      frame,
+      beatId,
+      cameraMode,
+      deviceRect,
+      outOfFrameCorners,
+      screenRect,
+      screenWidthRatio,
+      effectiveTextHeightPx,
+    };
+    console.log(`__GEOMETRY_AUDIT__:${JSON.stringify(report)}`);
+  }, [enabled, frame, beatId, cameraMode, viewportW, viewportH, camera, scene, laptopRef, screenRef]);
+
+  return null;
+};
 
 /**
  * GPU-accelerated React Three Fiber 3D MacBook Pro stage.
@@ -22,6 +170,7 @@ export const MacBookStage3D: React.FC<MacBookStage3DProps> = ({
   beat,
   beatProgress,
   words,
+  auditGeometry = false,
 }) => {
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
@@ -92,6 +241,8 @@ export const MacBookStage3D: React.FC<MacBookStage3DProps> = ({
   const keyRows = 4;
   const keyCols = 12;
   const keycapsRef = useRef<THREE.Group>(null);
+  const laptopGroupRef = useRef<THREE.Group>(null);
+  const screenMeshRef = useRef<THREE.Mesh>(null);
 
   return (
     <ThreeCanvas
@@ -117,11 +268,13 @@ export const MacBookStage3D: React.FC<MacBookStage3DProps> = ({
         position={[0, -0.95 + subtleFloatY, 0]}
         rotation={[0.08, targetRotY, 0]}
       >
-        {/* Lower aluminum unibody base */}
-        <mesh position={[0, 0, 0.85]}>
-          <boxGeometry args={[3.4, 0.11, 2.25]} />
-          <meshStandardMaterial color="#333C4D" metalness={0.84} roughness={0.24} />
-        </mesh>
+        {/* Laptop Hardware Group (measured by GeometryProbe Box3) */}
+        <group ref={laptopGroupRef}>
+          {/* Lower aluminum unibody base */}
+          <mesh position={[0, 0, 0.85]}>
+            <boxGeometry args={[3.4, 0.11, 2.25]} />
+            <meshStandardMaterial color="#333C4D" metalness={0.84} roughness={0.24} />
+          </mesh>
 
         {/* Recessed dark keyboard well */}
         <mesh position={[0, 0.056, 0.56]}>
@@ -187,7 +340,7 @@ export const MacBookStage3D: React.FC<MacBookStage3DProps> = ({
           </mesh>
 
           {/* Mipmapped 1600x1000 Retina Screen */}
-          <mesh position={[0, 1.09, 0.012]}>
+          <mesh ref={screenMeshRef} position={[0, 1.09, 0.012]}>
             <planeGeometry args={[3.16, 1.94]} />
             <meshBasicMaterial map={texture} toneMapped={false} />
           </mesh>
@@ -207,6 +360,7 @@ export const MacBookStage3D: React.FC<MacBookStage3DProps> = ({
             />
           </mesh>
         </group>
+        </group>
 
         {/* Subtle matte studio desk reflection plane */}
         <mesh position={[0, -0.07, 0.6]} rotation={[-Math.PI / 2, 0, 0]}>
@@ -214,6 +368,16 @@ export const MacBookStage3D: React.FC<MacBookStage3DProps> = ({
           <meshStandardMaterial color="#090C12" metalness={0.35} roughness={0.55} />
         </mesh>
       </group>
+      <GeometryProbe
+        enabled={auditGeometry}
+        frame={frame}
+        beatId={beat.id}
+        cameraMode={beat.camera_mode}
+        viewportW={width}
+        viewportH={height}
+        laptopRef={laptopGroupRef}
+        screenRef={screenMeshRef}
+      />
     </ThreeCanvas>
   );
 };
