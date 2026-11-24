@@ -199,7 +199,7 @@ const LocalPbrLaptopStage: React.FC<{
         envTarget = pmrem.fromEquirectangular(hdrTex);
         hdrTex.dispose();
         scene.environment = envTarget.texture;
-        scene.environmentIntensity = 1.65;
+        scene.environmentIntensity = 0.95;
 
         loadedGlb = gltf.scene;
         loadedGlb.traverse((obj) => {
@@ -211,7 +211,7 @@ const LocalPbrLaptopStage: React.FC<{
             });
             screenMeshRef.current = obj;
           } else if (obj.material instanceof THREE.MeshStandardMaterial) {
-            obj.material.envMapIntensity = 1.75;
+            obj.material.envMapIntensity = 0.48;
             obj.material.needsUpdate = true;
           }
         });
@@ -342,13 +342,13 @@ const LocalPbrLaptopStage: React.FC<{
 
   return (
     <group
-      position={[0, -0.92 + subtleFloatY, 0]}
+      position={[0, -0.58 + subtleFloatY, 0]}
       rotation={[targetRotX, targetRotY, 0]}
     >
       <group ref={laptopRootRef}>
         {laptopScene && <primitive object={laptopScene} />}
 
-        {/* Backlit chiclet keycaps seated inside GLB KeyboardWell */}
+        {/* Backlit matte charcoal (#121418) keycaps seated inside GLB KeyboardWell */}
         <group position={[0, 0.068, 0.56]}>
           {Array.from({ length: keyRows }).map((_, r) =>
             Array.from({ length: keyCols }).map((__, c) => {
@@ -361,11 +361,11 @@ const LocalPbrLaptopStage: React.FC<{
                 <mesh key={`${r}-${c}`} position={[kx, 0, kz]}>
                   <boxGeometry args={[0.19, 0.02, 0.19]} />
                   <meshStandardMaterial
-                    color="#0C1018"
+                    color="#0B0D11"
                     emissive={accentColor}
-                    emissiveIntensity={0.32 * vocalEnergy * wave}
-                    roughness={0.38}
-                    metalness={0.35}
+                    emissiveIntensity={0.18 * vocalEnergy * wave}
+                    roughness={0.88}
+                    metalness={0.05}
                   />
                 </mesh>
               );
@@ -479,35 +479,35 @@ export const MacBookStage3D: React.FC<MacBookStage3DProps> = ({
 
   if (beat.camera_mode === "SCREEN_FOCUS") {
     camX = interpolate(camSpring, [0, 1], [-0.45, 0.0]);
-    camY = interpolate(camSpring, [0, 1], [1.35, 0.85]);
+    camY = interpolate(camSpring, [0, 1], [1.72, 1.24]);
     camZ = interpolate(camSpring, [0, 1], [10.8, 9.85]);
     fov = 34;
-    lookAt = [0, 0.36, -0.18];
+    lookAt = [0, 0.72, -0.18];
     targetRotX = interpolate(camSpring, [0, 1], [0.09, 0.04]);
     targetRotY = interpolate(camSpring, [0, 1], [-0.14, 0.01]);
   } else if (beat.camera_mode === "KEYBOARD_MACRO") {
     camX = interpolate(camSpring, [0, 1], [0.65, 0.24]);
-    camY = interpolate(camSpring, [0, 1], [2.45, 2.05]);
-    camZ = interpolate(camSpring, [0, 1], [10.6, 9.45]);
+    camY = interpolate(camSpring, [0, 1], [2.78, 2.38]);
+    camZ = interpolate(camSpring, [0, 1], [11.0, 9.95]);
     fov = 33;
-    lookAt = [0, 0.28, 0.36];
+    lookAt = [0, 0.68, 0.36];
     targetRotX = interpolate(camSpring, [0, 1], [0.14, 0.10]);
     targetRotY = interpolate(camSpring, [0, 1], [0.36, 0.16]);
   } else if (beat.camera_mode === "WIDE_DESK") {
     camX = 0;
-    camY = interpolate(camSpring, [0, 1], [1.95, 2.35]);
-    camZ = interpolate(camSpring, [0, 1], [10.4, 12.4]);
+    camY = interpolate(camSpring, [0, 1], [2.10, 2.38]);
+    camZ = interpolate(camSpring, [0, 1], [12.2, 13.8]);
     fov = 32;
-    lookAt = [0, -0.08, 0.18];
+    lookAt = [0, 0.04, 0.18];
     targetRotX = 0.08;
     targetRotY = interpolate(camSpring, [0, 1], [-0.28, 0.0]);
   } else {
-    // HERO_ISOMETRIC: bold 3/4 tilted hero angle
+    // HERO_ISOMETRIC: bold 3/4 tilted hero angle seated between captions and NotificationCard
     camX = interpolate(camSpring, [0, 1], [-0.45, 0.0]);
-    camY = interpolate(camSpring, [0, 1], [2.35, 2.02]);
-    camZ = interpolate(camSpring, [0, 1], [11.2, 9.7]);
+    camY = interpolate(camSpring, [0, 1], [2.42, 2.15]);
+    camZ = interpolate(camSpring, [0, 1], [12.6, 11.6]);
     fov = 32;
-    lookAt = [0, -0.05, 0.15];
+    lookAt = [0, 0.22, 0.15];
     targetRotX = 0.10;
     targetRotY = interpolate(camSpring, [0, 1], [-0.56, -0.36]);
   }
@@ -523,11 +523,11 @@ export const MacBookStage3D: React.FC<MacBookStage3DProps> = ({
       gl={{ antialias: true, alpha: true }}
     >
       <CameraSync camX={camX} camY={camY} camZ={camZ} lookAt={lookAt} fov={fov} />
-      {/* Studio key + contrast fill + crisp metallic rim light behind chassis */}
-      <ambientLight intensity={0.34} />
-      <directionalLight position={[5.5, 7.5, 5.5]} intensity={1.85} color="#F8FAFC" />
-      <directionalLight position={[-6.5, 3.8, 2.5]} intensity={1.1} color="#38BDF8" />
-      <directionalLight position={[0, 3.8, -6.2]} intensity={2.4} color="#E2E8F0" />
+      {/* Studio key + contrast fill + crisp Space Gray specular rim light */}
+      <ambientLight intensity={0.28} />
+      <directionalLight position={[5.8, 6.2, 3.8]} intensity={1.35} color="#F8FAFC" />
+      <directionalLight position={[-6.5, 3.8, 2.5]} intensity={1.15} color="#38BDF8" />
+      <directionalLight position={[0, 3.8, -6.2]} intensity={2.85} color="#E2E8F0" />
       <pointLight
         position={[0, 1.3, 3.0]}
         intensity={1.5 * vocalEnergy}

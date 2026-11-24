@@ -19,7 +19,9 @@ if str(REPO_ROOT) not in sys.path:
 
 from v2.pipeline.align_whisperx import WhisperXAligner
 from v2.pipeline.cache import StageCache, hash_directory_manifest, sha256_file, sha256_json
-from v2.pipeline.script_planner import build_script_plan
+from v2.pipeline.director_agent import generate_grounded_script_plan
+from v2.pipeline.repo_ingestor import RepoFacts, ingest_repo
+from v2.pipeline.script_planner import ScriptPlan, build_script_plan
 from v2.pipeline.sfx_mixer import (
     DEFAULT_SFX_DIR,
     DSP_SPEC_VERSION,
@@ -89,8 +91,9 @@ def _sfx_pack_fingerprint(sfx_dir: Path) -> str:
 
 
 def run_v2_pipeline(
-    topic: str,
-    out_mp4: Path,
+    topic: str = "rclone",
+    out_mp4: Path | None = None,
+    repo: str | None = None,
     voice: str = "am_michael",
     speed: float = 1.12,
     pause_ms: int = 140,
@@ -99,15 +102,46 @@ def run_v2_pipeline(
     skip_render: bool = False,
     use_cache: bool = True,
 ) -> Path:
-    os.environ["CUDA_VISIBLE_DEVICES"] = ""
-
     work_dir = V2_ROOT / "out" / "run_artifacts"
     work_dir.mkdir(parents=True, exist_ok=True)
-    out_mp4.parent.mkdir(parents=True, exist_ok=True)
     cache = StageCache(CACHE_DIR, enabled=use_cache)
 
-    print(f"✍️  [1/5] Planning choreography for '{topic}'...")
-    plan = build_script_plan(topic)
+    repo_source = repo
+    if repo_source is None and (
+        topic.startswith("http://")
+        or topic.startswith("https://")
+        or topic.startswith("git@github.com:")
+        or ("/" in topic and not Path(topic).is_file())
+    ):
+        repo_source = topic
+
+    plan: ScriptPlan
+    if repo_source:
+        print(f"🔎 [0/5] Ingesting repository facts from '{repo_source}'...")
+        facts: RepoFacts = ingest_repo(repo_source, cache_dir=CACHE_DIR, use_cache=use_cache)
+        (work_dir / "repo_facts.json").write_text(
+            facts.model_dump_json(indent=2), encoding="utf-8"
+        )
+        print(
+            f"    -> Grounded {facts.owner}/{facts.repo_name} ({facts.primary_language}, "
+            f"{facts.stars_display or 'N/A'} stars, {len(facts.cli_commands)} CLI snippets)"
+        )
+        print("✍️  [1/5] Generating critic-verified choreography via Director Agent...")
+        plan, provider = generate_grounded_script_plan(
+            facts, cache_dir=CACHE_DIR, use_cache=use_cache
+        )
+        print(f"    -> Passed grounding & retention critic via {provider} ({len(plan.beats)} beats).")
+        if out_mp4 is None:
+            safe_slug = "".join(c if c.isalnum() or c in "-_" else "_" for c in facts.repo_name.lower())
+            out_mp4 = V2_ROOT / "out" / f"{safe_slug}_v2.mp4"
+    else:
+        print(f"✍️  [1/5] Planning choreography for '{topic}'...")
+        plan = build_script_plan(topic)
+        if out_mp4 is None:
+            out_mp4 = V2_ROOT / "out" / "rclone_v2.mp4"
+
+    out_mp4.parent.mkdir(parents=True, exist_ok=True)
+    os.environ["CUDA_VISIBLE_DEVICES"] = ""
 
     # Stage 2: TTS (content-addressed cache)
     tts_key = sha256_json(
@@ -296,8 +330,9 @@ def run_v2_pipeline(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="ai_video_agent v2 Autonomous Pipeline")
-    parser.add_argument("--topic", type=str, default="rclone", help="Product/topic name or URL")
-    parser.add_argument("--out", type=str, default="v2/out/rclone_v2.mp4", help="Final MP4 output path")
+    parser.add_argument("--topic", type=str, default="rclone", help="Product/topic name (regression fixture) or URL")
+    parser.add_argument("--repo", type=str, default=None, help="GitHub URL, owner/repo, or local repo path")
+    parser.add_argument("--out", type=str, default=None, help="Final MP4 output path")
     parser.add_argument("--voice", type=str, default="am_michael", help="Kokoro voice preset")
     parser.add_argument("--speed", type=float, default=1.12, help="Speech rate multiplier")
     parser.add_argument("--pause-ms", type=int, default=140, help="Inter-beat silence pause in ms")
@@ -307,13 +342,16 @@ def main() -> None:
     parser.add_argument("--skip-render", action="store_true", help="Stop after generating timeline.json and master_audio.wav")
     args = parser.parse_args()
 
-    out_path = Path(args.out)
-    if not out_path.is_absolute():
-        out_path = REPO_ROOT / out_path
+    out_path: Path | None = None
+    if args.out:
+        out_path = Path(args.out)
+        if not out_path.is_absolute():
+            out_path = REPO_ROOT / out_path
 
     result = run_v2_pipeline(
         topic=args.topic,
         out_mp4=out_path,
+        repo=args.repo,
         voice=args.voice,
         speed=args.speed,
         pause_ms=args.pause_ms,

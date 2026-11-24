@@ -50,12 +50,12 @@ export const EditorialHookShot: React.FC<EditorialHookShotProps> = ({
   return (
     <div
       data-stage-roi="true"
-      className="relative flex w-full flex-col justify-center overflow-hidden rounded-2xl border p-6"
+      className="relative flex w-full flex-col justify-center overflow-hidden rounded-2xl border p-7"
       style={{
         opacity,
         transform: `scale(${scale})`,
         borderColor: `${beat.accent_color}44`,
-        backgroundColor: "rgba(11, 16, 26, 0.92)",
+        backgroundColor: "rgba(11, 16, 26, 0.94)",
         boxShadow: `0 24px 80px -20px ${beat.accent_color}30`,
       }}
     >
@@ -102,7 +102,7 @@ export const EditorialHookShot: React.FC<EditorialHookShotProps> = ({
         }}
       >
         <div className="min-w-0 flex-1 truncate">
-          <span className="mr-3 text-emerald-400">$</span>
+          <span className="mr-3 text-emerald-400">{beat.screen.prompt ?? "~ ❯"}</span>
           <span className="text-slate-50">
             {cmd.slice(0, typedCount)}
             {!executed && cursorOn ? "▋" : ""}

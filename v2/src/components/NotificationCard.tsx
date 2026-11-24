@@ -18,7 +18,7 @@ export const NotificationCard: React.FC<NotificationCardProps> = ({ beat }) => {
   const localFrame = Math.max(0, frame - beatStartFrame);
 
   const slideSpring = spring({
-    frame: Math.max(0, localFrame - Math.round(fps * 0.16)),
+    frame: Math.max(0, localFrame - Math.round(fps * 0.85)),
     fps,
     config: { damping: 18, stiffness: 190 },
   });

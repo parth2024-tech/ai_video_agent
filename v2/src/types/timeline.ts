@@ -29,6 +29,7 @@ export type Body = string;
 export type WindowTitle = string;
 export type Mode = "terminal_remotes" | "cloud_transfer" | "finder_mount" | "crypt_vault" | "backup_check" | "cta_dm";
 export type Command = string;
+export type Prompt = string | null;
 export type Subtitle = string | null;
 export type MetricLabel = string | null;
 export type MetricValue = string | null;
@@ -91,6 +92,7 @@ export interface Screen {
   window_title: WindowTitle;
   mode: Mode;
   command: Command;
+  prompt?: Prompt;
   subtitle?: Subtitle;
   metric_label?: MetricLabel;
   metric_value?: MetricValue;

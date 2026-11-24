@@ -31,6 +31,7 @@ class ScreenSpec(BaseModel):
     window_title: str = Field(..., min_length=1, max_length=64)
     mode: ScreenMode
     command: str = Field(..., max_length=96)
+    prompt: Optional[str] = Field(default="~ ❯", max_length=24)
     subtitle: Optional[str] = Field(default=None, max_length=96)
     metric_label: Optional[str] = Field(default=None, max_length=48)
     metric_value: Optional[str] = Field(default=None, max_length=48)
@@ -145,9 +146,9 @@ def build_script_plan(topic: str) -> ScriptPlan:
                         progress_pct=94,
                         lines=[
                             ScreenLineSpec(label="SOURCE", detail="gdrive:production-assets (48.2 GB)", tone="amber"),
+                            ScreenLineSpec(label="PIPE", detail="0 KB local SSD • --transfers 32", tone="emerald"),
                             ScreenLineSpec(label="TARGET", detail="s3:dr-cold-mirror (us-east-1)", tone="cyan"),
-                            ScreenLineSpec(label="VERIFY", detail="1,420 / 1,420 MD5 Hashes Matched", tone="emerald"),
-                            ScreenLineSpec(label="DISK I/O", detail="0.0 MB local buffer footprint", tone="slate"),
+                            ScreenLineSpec(label="STREAM", detail="Server-side chunks active", tone="slate"),
                         ],
                     ),
                 ),

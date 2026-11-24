@@ -39,6 +39,7 @@ class Screen(BaseModel):
         "cta_dm",
     ]
     command: str = Field(..., max_length=96)
+    prompt: Optional[str] = Field(default=None, max_length=24)
     subtitle: Optional[str] = Field(default=None, max_length=96)
     metric_label: Optional[str] = Field(default=None, max_length=48)
     metric_value: Optional[str] = Field(default=None, max_length=48)

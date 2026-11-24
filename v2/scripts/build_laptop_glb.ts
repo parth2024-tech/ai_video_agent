@@ -135,30 +135,30 @@ async function main() {
   const rootNode = doc.createNode("LaptopRoot");
   scene.addChild(rootNode);
 
-  // PBR Materials (anodized Space-Black aluminum + chamfered silver trim, no trade dress)
+  // PBR Materials (true dark anodized Space Gray #262a33 aluminum + brushed dark titanium chamfer trim)
   const aluminumMat = doc
     .createMaterial("AluminumChassis")
-    .setBaseColorFactor([0.13, 0.15, 0.20, 1.0])
-    .setMetallicFactor(0.92)
-    .setRoughnessFactor(0.20);
+    .setBaseColorFactor([0.022, 0.025, 0.032, 1.0])
+    .setMetallicFactor(0.42)
+    .setRoughnessFactor(0.38);
 
   const chamferTrimMat = doc
     .createMaterial("ChamferTrim")
-    .setBaseColorFactor([0.36, 0.41, 0.50, 1.0])
-    .setMetallicFactor(0.95)
-    .setRoughnessFactor(0.16);
+    .setBaseColorFactor([0.09, 0.11, 0.15, 1.0])
+    .setMetallicFactor(0.88)
+    .setRoughnessFactor(0.22);
 
   const darkAnodizedMat = doc
     .createMaterial("DarkAnodized")
-    .setBaseColorFactor([0.025, 0.03, 0.045, 1.0])
-    .setMetallicFactor(0.45)
-    .setRoughnessFactor(0.62);
+    .setBaseColorFactor([0.008, 0.010, 0.015, 1.0])
+    .setMetallicFactor(0.20)
+    .setRoughnessFactor(0.78);
 
   const trackpadGlassMat = doc
     .createMaterial("TrackpadGlass")
-    .setBaseColorFactor([0.09, 0.11, 0.16, 1.0])
-    .setMetallicFactor(0.35)
-    .setRoughnessFactor(0.14);
+    .setBaseColorFactor([0.012, 0.015, 0.022, 1.0])
+    .setMetallicFactor(0.22)
+    .setRoughnessFactor(0.26);
 
   const bezelGlassMat = doc
     .createMaterial("BezelGlass")

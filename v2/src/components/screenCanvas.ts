@@ -55,7 +55,7 @@ export function computeScreenStateKey(
       ? Math.floor(execElapsed * 1.4 * 30) % 30
       : 0;
 
-  return `${beat.id}|${beat.accent_color}|${screen.mode}|${screen.command}|${typedChars}|${enterFlash}|${revealedRows}|${rowFadeBucket}|${cursorVisible}|${activeIdx}|${progressBucket}|${packetStep}`;
+  return `${beat.id}|${beat.accent_color}|${screen.mode}|${screen.prompt ?? "~ ❯"}|${screen.command}|${typedChars}|${enterFlash}|${revealedRows}|${rowFadeBucket}|${cursorVisible}|${activeIdx}|${progressBucket}|${packetStep}`;
 }
 
 function drawRoundedRect(
@@ -186,12 +186,14 @@ export function drawMacBookScreen(
   const cmdShown = screen.command.slice(0, typedChars);
   const cursorVisible = Math.floor(timeSec * 3.2) % 2 === 0;
 
+  const promptStr = screen.prompt ?? "~ ❯";
   ctx.font = "700 27px 'JetBrainsMono Nerd Font', monospace";
+  const promptWidth = Math.ceil(ctx.measureText(promptStr).width);
   ctx.fillStyle = "#34D399";
-  ctx.fillText("thor@studio:~$", pad + 54, cmdY + 47);
+  ctx.fillText(promptStr, pad + 54, cmdY + 47);
 
   ctx.fillStyle = "#F8FAFC";
-  ctx.fillText(`${cmdShown}${!executed && cursorVisible ? "▋" : ""}`, pad + 292, cmdY + 47);
+  ctx.fillText(`${cmdShown}${!executed && cursorVisible ? "▋" : ""}`, pad + 54 + promptWidth + 18, cmdY + 47);
 
   if (enterFlash) {
     drawRoundedRect(ctx, pad + winW - 180, cmdY + 18, 124, 40, 8);
@@ -223,14 +225,16 @@ export function drawMacBookScreen(
     ctx.fillText(screen.subtitle, pad + 36, cmdY + 116);
   }
 
-  // Cloud transfer flow diagram when mode === "cloud_transfer"
+  // Data-driven transfer/pipeline diagram when mode === "cloud_transfer"
   let listStartY = cmdY + 150;
   if (screen.mode === "cloud_transfer") {
     const flowY = cmdY + 152;
     const leftBoxX = pad + 36;
-    const boxW = 340;
+    const boxW = 350;
     const boxH = 88;
     const rightBoxX = pad + winW - 36 - boxW;
+    const leftNode = screen.lines[0] ?? { label: "INPUT", detail: "Source stream", tone: "amber" };
+    const rightNode = screen.lines[2] ?? screen.lines[1] ?? { label: "OUTPUT", detail: "Target sink", tone: "cyan" };
 
     drawRoundedRect(ctx, leftBoxX, flowY, boxW, boxH, 14);
     ctx.fillStyle = "rgba(251, 191, 36, 0.10)";
@@ -240,10 +244,10 @@ export function drawMacBookScreen(
     ctx.stroke();
     ctx.fillStyle = "#FBBF24";
     ctx.font = "700 22px 'JetBrainsMono Nerd Font', monospace";
-    ctx.fillText("SOURCE: gdrive:", leftBoxX + 22, flowY + 38);
+    ctx.fillText(leftNode.label.slice(0, 22), leftBoxX + 20, flowY + 38);
     ctx.fillStyle = "#CBD5E1";
-    ctx.font = "500 18px 'JetBrainsMono Nerd Font', monospace";
-    ctx.fillText("48.2 GB • EU-WEST", leftBoxX + 22, flowY + 68);
+    ctx.font = "500 17px 'JetBrainsMono Nerd Font', monospace";
+    ctx.fillText(leftNode.detail.slice(0, 30), leftBoxX + 20, flowY + 68);
 
     drawRoundedRect(ctx, rightBoxX, flowY, boxW, boxH, 14);
     ctx.fillStyle = "rgba(56, 189, 248, 0.10)";
@@ -253,10 +257,10 @@ export function drawMacBookScreen(
     ctx.stroke();
     ctx.fillStyle = "#38BDF8";
     ctx.font = "700 22px 'JetBrainsMono Nerd Font', monospace";
-    ctx.fillText("TARGET: s3:", rightBoxX + 22, flowY + 38);
+    ctx.fillText(rightNode.label.slice(0, 22), rightBoxX + 20, flowY + 38);
     ctx.fillStyle = "#CBD5E1";
-    ctx.font = "500 18px 'JetBrainsMono Nerd Font', monospace";
-    ctx.fillText("us-east-1 • Direct Pipe", rightBoxX + 22, flowY + 68);
+    ctx.font = "500 17px 'JetBrainsMono Nerd Font', monospace";
+    ctx.fillText(rightNode.detail.slice(0, 30), rightBoxX + 20, flowY + 68);
 
     const lineStartX = leftBoxX + boxW + 18;
     const lineEndX = rightBoxX - 18;

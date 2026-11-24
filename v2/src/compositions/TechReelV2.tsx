@@ -1,5 +1,11 @@
 import React from "react";
-import { AbsoluteFill, useCurrentFrame, useVideoConfig } from "remotion";
+import {
+  AbsoluteFill,
+  interpolate,
+  spring,
+  useCurrentFrame,
+  useVideoConfig,
+} from "remotion";
 import type { Timeline } from "../../schema/timeline";
 import { EditorialHookShot } from "../components/EditorialHookShot";
 import { FlowDiagramShot } from "../components/FlowDiagramShot";
@@ -39,6 +45,21 @@ export const TechReelV2: React.FC<TechReelV2Props> = ({
     Math.max(0, (currentMs - activeBeat.start_ms) / beatDurationMs),
   );
 
+  const beatStartFrame = Math.round((activeBeat.start_ms / 1000) * fps);
+  const beatLocalFrame = Math.max(0, frame - beatStartFrame);
+  const isFirstBeat = activeBeat.id === timeline.beats[0].id;
+  // Crisp ~150ms cross-shot spring bridge between beats (Beat 1 Frame 0 stays opaque for Frame 0 luma sentinel)
+  const crossShotSpring = isFirstBeat
+    ? 1
+    : spring({
+        frame: beatLocalFrame,
+        fps,
+        durationInFrames: Math.max(4, Math.round(fps * 0.15)),
+        config: { damping: 20, stiffness: 260 },
+      });
+  const stageScale = isFirstBeat ? 1 : interpolate(crossShotSpring, [0, 1], [0.965, 1]);
+  const stageOpacity = isFirstBeat ? 1 : interpolate(crossShotSpring, [0, 1], [0.25, 1]);
+
   const { safe_zone } = timeline;
   const safeWidth = safe_zone.right - safe_zone.left;
   const safeHeight = safe_zone.bottom - safe_zone.top;
@@ -58,7 +79,12 @@ export const TechReelV2: React.FC<TechReelV2Props> = ({
 
       {/* Full-canvas GPU 3D PBR Laptop Stage when shot_type === "laptop_3d" */}
       {activeBeat.shot_type === "laptop_3d" && (
-        <AbsoluteFill>
+        <AbsoluteFill
+          style={{
+            opacity: stageOpacity,
+            transform: `scale(${stageScale})`,
+          }}
+        >
           <MacBookStage3D
             beat={activeBeat}
             beatProgress={beatProgress}
@@ -72,7 +98,7 @@ export const TechReelV2: React.FC<TechReelV2Props> = ({
       <div
         data-safe-zone-container="true"
         data-sibling-group="safe-zone-vertical"
-        className="absolute flex flex-col justify-between gap-4"
+        className="absolute flex flex-col justify-between gap-3"
         style={{
           left: safe_zone.left,
           top: safe_zone.top,
@@ -90,14 +116,22 @@ export const TechReelV2: React.FC<TechReelV2Props> = ({
           />
         </div>
 
-        {/* Middle Non-Laptop Shot Primitives (never collide with captions or notification card) */}
+        {/* Middle Non-Laptop Shot Primitives (tightened vertical center + 150ms cross-shot bridge) */}
         {activeBeat.shot_type === "kinetic_hook" && (
-          <div data-sibling-item="true" className="my-auto w-full">
+          <div
+            data-sibling-item="true"
+            className="flex flex-1 items-center py-2"
+            style={{ opacity: stageOpacity, transform: `scale(${stageScale})` }}
+          >
             <EditorialHookShot beat={activeBeat} beatElapsedSec={beatElapsedSec} />
           </div>
         )}
         {activeBeat.shot_type === "flow_diagram" && (
-          <div data-sibling-item="true" className="my-auto w-full">
+          <div
+            data-sibling-item="true"
+            className="flex flex-1 items-center py-2"
+            style={{ opacity: stageOpacity, transform: `scale(${stageScale})` }}
+          >
             <FlowDiagramShot beat={activeBeat} beatElapsedSec={beatElapsedSec} />
           </div>
         )}

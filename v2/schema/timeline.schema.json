@@ -176,6 +176,19 @@
           "title": "Command",
           "type": "string"
         },
+        "prompt": {
+          "anyOf": [
+            {
+              "maxLength": 24,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prompt"
+        },
         "subtitle": {
           "anyOf": [
             {

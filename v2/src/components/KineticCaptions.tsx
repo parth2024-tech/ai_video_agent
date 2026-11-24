@@ -139,7 +139,7 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
       {/* Headline with HarfBuzz shaping + Figma selection box */}
       <h1
         data-overflow-check="true"
-        className="py-2 text-[48px] leading-[1.22] font-extrabold tracking-tight text-slate-50"
+        className="py-2 text-[42px] leading-[1.16] font-extrabold tracking-tight text-slate-50"
       >
         {renderTokenizedSegment(beforeText, "pre")}
         {matchedPhrase && (
