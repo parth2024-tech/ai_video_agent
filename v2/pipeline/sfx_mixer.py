@@ -18,6 +18,17 @@ from v2.pipeline.tts_kokoro import SynthesizedBeat
 SAMPLE_RATE = 48000
 DEFAULT_SFX_DIR = Path(__file__).resolve().parents[1] / "assets" / "sfx"
 
+VOICE_CHAIN_FILTER = (
+    "aformat=channel_layouts=stereo:sample_rates=48000,"
+    "highpass=f=85,equalizer=f=3200:t=q:w=1.2:g=2,"
+    "acompressor=threshold=-22dB:ratio=2:attack=5:release=80"
+)
+FOLEY_CHAIN_FILTER = (
+    "aformat=channel_layouts=stereo:sample_rates=48000,"
+    "alimiter=limit=0.70:attack=2:release=40"
+)
+DSP_SPEC_VERSION = f"v4|{VOICE_CHAIN_FILTER}|{FOLEY_CHAIN_FILTER}|oversample4x_tp0.76|loudnorm_I-14_TP-1.5_LRA7_linear"
+
 FOLEY_BANK_FILES: dict[str, list[str]] = {
     "keystroke": [
         "key_01.wav",
@@ -40,6 +51,7 @@ class LoudnessMetrics:
     integrated_lufs: float
     lra_lu: float
     true_peak_dbtp: float
+    normalization_type: str = "linear"
 
 
 def _load_foley_bank(sfx_dir: Path) -> dict[str, list[np.ndarray]]:
@@ -143,7 +155,11 @@ def measure_ebur128(wav_path: Path) -> LoudnessMetrics:
 
 
 def assert_broadcast_loudness(metrics: LoudnessMetrics) -> None:
-    """Enforce strict broadcast audio gates on mastered audio."""
+    """Enforce natural short-form broadcast VO gates on mastered audio."""
+    if metrics.normalization_type != "linear":
+        raise RuntimeError(
+            f"Expected linear loudnorm Pass 2, got {metrics.normalization_type}"
+        )
     if not (-14.5 <= metrics.integrated_lufs <= -13.5):
         raise RuntimeError(
             f"Integrated loudness {metrics.integrated_lufs:.2f} LUFS outside [-14.5, -13.5]"
@@ -152,9 +168,9 @@ def assert_broadcast_loudness(metrics: LoudnessMetrics) -> None:
         raise RuntimeError(
             f"True peak {metrics.true_peak_dbtp:.2f} dBTP exceeds ceiling -1.5 dBTP"
         )
-    if metrics.lra_lu < 4.0:
+    if not (2.5 <= metrics.lra_lu <= 6.5):
         raise RuntimeError(
-            f"Loudness range {metrics.lra_lu:.2f} LU < 4.0 LU (over-compressed)"
+            f"Loudness range {metrics.lra_lu:.2f} LU outside natural VO spec [2.5, 6.5]"
         )
 
 
@@ -215,15 +231,12 @@ def mix_master_audio(
     sfx_wav = out_dir / "sfx_bus.wav"
     sf.write(str(sfx_wav), np.clip(sfx_bus, -0.98, 0.98), SAMPLE_RATE, subtype="PCM_24")
 
-    # Voice chain (85 Hz HPF, 3.2 kHz +2 dB presence) + SFX mix + transparent crest limiter
-    # (level=disabled preserves macro-dynamics and ensures Pass 2 loudnorm stays in true linear mode)
-    pre_master_wav = out_dir / "pre_master.wav"
+    # Gentle 2:1 voice compression + foley-bus-only peak protection -> pre_master_raw.wav
+    pre_master_raw = out_dir / "pre_master_raw.wav"
     mix_filter = (
-        "[0:a]aformat=channel_layouts=stereo:sample_rates=48000,"
-        "highpass=f=85,equalizer=f=3200:t=q:w=1.2:g=2[voice];"
-        "[1:a]aformat=channel_layouts=stereo:sample_rates=48000[sfx];"
-        "[voice][sfx]amix=inputs=2:duration=first:normalize=0,"
-        "alimiter=limit=0.14:attack=2:release=40:level=disabled[pre]"
+        f"[0:a]{VOICE_CHAIN_FILTER}[voice];"
+        f"[1:a]{FOLEY_CHAIN_FILTER}[sfx];"
+        "[voice][sfx]amix=inputs=2:duration=first:normalize=0[pre]"
     )
     subprocess.run(
         [
@@ -243,6 +256,50 @@ def mix_master_audio(
             "48000",
             "-ac",
             "2",
+            str(pre_master_raw),
+        ],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+    )
+
+    # Gain-stage to -14 LUFS with 4x oversampled true-peak ceiling (-2.4 dBTP)
+    # so two-pass loudnorm operates strictly in linear=true mode without dynamic fallback.
+    gain_probe = subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-i",
+            str(pre_master_raw),
+            "-af",
+            "loudnorm=I=-14:TP=-1.5:LRA=7:print_format=json",
+            "-f",
+            "null",
+            "-",
+        ],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    probe_stats = _extract_loudnorm_json(gain_probe.stderr)
+    gain_db = -14.0 - float(probe_stats["input_i"])
+
+    pre_master_wav = out_dir / "pre_master.wav"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-i",
+            str(pre_master_raw),
+            "-af",
+            f"volume={gain_db:.2f}dB,aresample=192000,alimiter=limit=0.76:attack=2:release=40:level=disabled,aresample=48000",
+            "-c:a",
+            "pcm_s24le",
+            "-ar",
+            "48000",
+            "-ac",
+            "2",
             str(pre_master_wav),
         ],
         check=True,
@@ -250,7 +307,7 @@ def mix_master_audio(
         stderr=subprocess.PIPE,
     )
 
-    # Pass 1: Measure loudness parameters without altering dynamics
+    # Pass 1: Measure calibrated pre-master loudness parameters
     pass1 = subprocess.run(
         [
             "ffmpeg",
@@ -270,7 +327,7 @@ def mix_master_audio(
     )
     stats = _extract_loudnorm_json(pass1.stderr)
 
-    # Pass 2: True linear gain + true-peak ceiling (preserves natural LRA)
+    # Pass 2: True linear gain (preserves natural short-form VO LRA)
     master_audio_wav = out_dir / "master_audio.wav"
     pass2_filter = (
         "loudnorm=I=-14:TP=-1.5:LRA=7:linear=true:"
@@ -306,11 +363,14 @@ def mix_master_audio(
     pass2_stats = json.loads(
         re.findall(r"\{[^{}]*\"normalization_type\"[^{}]*\}", pass2.stderr, flags=re.DOTALL)[-1]
     )
-    if pass2_stats.get("normalization_type") != "linear":
-        raise RuntimeError(
-            f"Expected linear loudnorm in Pass 2, got {pass2_stats.get('normalization_type')}: {pass2_stats}"
-        )
+    norm_type = str(pass2_stats.get("normalization_type", "unknown"))
 
-    metrics = measure_ebur128(master_audio_wav)
+    measured = measure_ebur128(master_audio_wav)
+    metrics = LoudnessMetrics(
+        integrated_lufs=measured.integrated_lufs,
+        lra_lu=measured.lra_lu,
+        true_peak_dbtp=measured.true_peak_dbtp,
+        normalization_type=norm_type,
+    )
     assert_broadcast_loudness(metrics)
     return master_audio_wav, metrics

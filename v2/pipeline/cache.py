@@ -26,6 +26,16 @@ def sha256_json(obj: Any) -> str:
     return sha256_bytes(canonical.encode("utf-8"))
 
 
+def hash_directory_manifest(directory: Path, pattern: str = "*.wav") -> str:
+    """Compute deterministic SHA-256 over filenames + contents matching pattern."""
+    entries = [
+        (p.name, sha256_file(p))
+        for p in sorted(directory.glob(pattern))
+        if p.is_file()
+    ]
+    return sha256_json(entries)
+
+
 class StageCache:
     """Manages content-addressed artifacts for TTS, WhisperX alignment, and SFX mixing."""
 

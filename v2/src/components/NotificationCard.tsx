@@ -22,7 +22,7 @@ export const NotificationCard: React.FC<NotificationCardProps> = ({ beat }) => {
     config: { damping: 18, stiffness: 190 },
   });
 
-  const translateY = interpolate(slideSpring, [0, 1], [28, 0]);
+  const translateY = interpolate(slideSpring, [0, 1], [10, 0]);
   const opacity = interpolate(slideSpring, [0, 1], [0, 1]);
 
   const title = beat.notification?.title ?? beat.screen.metric_label ?? "System Ready";

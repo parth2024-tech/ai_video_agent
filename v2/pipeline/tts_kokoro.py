@@ -82,6 +82,7 @@ class KokoroSynthesizer:
 
     SAMPLE_RATE = 24000
     OUTPUT_RATE = 48000
+    TTS_SPEC_VERSION = "kokoro-v1.0-clean-trim-v4"
 
     def __init__(
         self,
@@ -125,10 +126,6 @@ class KokoroSynthesizer:
                 raise RuntimeError(f"Kokoro produced empty audio for beat {beat.id}")
 
             beat_audio = _trim_silence(np.concatenate(raw_chunks), self.SAMPLE_RATE)
-            # Apply natural broadcast beat-level dynamic contour so LRA stays >= 4.0 LU
-            contour_db = [2.5, -0.5, -3.5, 1.5, -3.0, 2.5]
-            beat_gain_db = contour_db[idx % len(contour_db)]
-            beat_audio = (beat_audio * (10.0 ** (beat_gain_db / 20.0))).astype(np.float32)
             peak = float(np.max(np.abs(beat_audio)))
             if peak > 0.94:
                 beat_audio = beat_audio * (0.94 / peak)

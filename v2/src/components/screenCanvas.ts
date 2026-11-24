@@ -8,6 +8,38 @@ const TONE_COLORS: Record<string, { fg: string; bg: string; border: string }> = 
   slate: { fg: "#94A3B8", bg: "rgba(148, 163, 184, 0.12)", border: "rgba(148, 163, 184, 0.30)" },
 };
 
+/**
+ * Deterministic UI state key for dirty-state CanvasTexture memoization.
+ * Unchanged frames skip Canvas2D re-rasterization and GPU texture uploads.
+ */
+export function computeScreenStateKey(
+  beat: Beat,
+  beatProgress: number,
+  timeSec: number,
+): string {
+  const { screen } = beat;
+  const typedChars = Math.min(
+    screen.command.length,
+    Math.floor(beatProgress * screen.command.length * 2.4) + 4,
+  );
+  const cursorVisible = Math.floor(timeSec * 3.2) % 2 === 0 ? 1 : 0;
+  const rowCount = Math.max(1, Math.min(screen.mode === "cloud_transfer" ? 3 : 4, screen.lines.length));
+  const activeIdx = Math.floor(timeSec * 1.6) % rowCount;
+  const progressBucket =
+    typeof screen.progress_pct === "number"
+      ? Math.round(
+          Math.min(
+            100,
+            screen.progress_pct * (0.45 + 0.55 * Math.min(1, beatProgress * 1.3)),
+          ) * 2,
+        )
+      : -1;
+  const packetStep =
+    screen.mode === "cloud_transfer" ? Math.floor((timeSec * 1.4) * 30) % 30 : 0;
+
+  return `${beat.id}|${beat.accent_color}|${screen.mode}|${screen.command}|${typedChars}|${cursorVisible}|${activeIdx}|${progressBucket}|${packetStep}`;
+}
+
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
   x: number,

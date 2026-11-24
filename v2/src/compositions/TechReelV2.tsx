@@ -80,8 +80,8 @@ export const TechReelV2: React.FC<TechReelV2Props> = ({
           <KineticCaptions beat={activeBeat} words={timeline.words} />
         </div>
 
-        {/* Bottom Telemetry / Notification Pill (kept strictly above y=1480) */}
-        <div className="pb-2">
+        {/* Bottom Telemetry / Notification Pill (kept strictly above y=1480 even at spring overshoot) */}
+        <div className="pb-5">
           <NotificationCard beat={activeBeat} />
         </div>
       </div>

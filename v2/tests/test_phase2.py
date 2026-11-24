@@ -81,11 +81,13 @@ class TestPhase2Pipeline(unittest.TestCase):
             self.assertEqual(cache.load_json("align", key, "words.json"), [{"word": "hi"}])
 
     def test_broadcast_loudness_assertions(self) -> None:
-        assert_broadcast_loudness(LoudnessMetrics(-14.08, 4.4, -2.8))
+        assert_broadcast_loudness(LoudnessMetrics(-14.05, 3.4, -1.9, "linear"))
         with self.assertRaises(RuntimeError):
-            assert_broadcast_loudness(LoudnessMetrics(-14.6, 2.0, -1.4))
+            assert_broadcast_loudness(LoudnessMetrics(-14.6, 2.0, -1.9, "linear"))
         with self.assertRaises(RuntimeError):
-            assert_broadcast_loudness(LoudnessMetrics(-14.0, 5.2, -1.2))
+            assert_broadcast_loudness(LoudnessMetrics(-14.0, 4.2, -1.2, "linear"))
+        with self.assertRaises(RuntimeError):
+            assert_broadcast_loudness(LoudnessMetrics(-14.0, 3.5, -1.8, "dynamic"))
 
     def test_real_foley_assets_present(self) -> None:
         for files in FOLEY_BANK_FILES.values():

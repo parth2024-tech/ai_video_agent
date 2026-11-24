@@ -25,6 +25,7 @@ async function main() {
   const serveUrl = await bundle({
     entryPoint: path.join(V2_ROOT, "src/index.ts"),
     webpackOverride: enableTailwind,
+    publicDir: path.join(V2_ROOT, "public"),
   });
 
   const browser = await openBrowser("chrome", {

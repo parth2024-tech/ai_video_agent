@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { renderMedia, selectComposition } from "@remotion/renderer";
+import { renderFrames, selectComposition } from "@remotion/renderer";
 import {
   CHROME_EXECUTABLE,
   CHROMIUM_OPTIONS,
@@ -42,18 +42,31 @@ async function main() {
   if (audioPath && !fs.existsSync(audioPath)) {
     throw new Error(`Audio file not found: ${audioPath}`);
   }
+
+  const fpsArg = parseOptionalArg("--fps");
+  const fpsOverride = fpsArg ? (Number(fpsArg) as 30 | 60) : undefined;
+  if (fpsOverride !== undefined && fpsOverride !== 30 && fpsOverride !== 60) {
+    throw new Error(`Unsupported --fps ${fpsArg}; expected 30 or 60.`);
+  }
+
+  const concurrency = Math.max(1, Number(parseArg("--concurrency", "2")));
+
   const outDir = path.dirname(outMp4);
   fs.mkdirSync(outDir, { recursive: true });
+  const framesDir = path.join(outDir, "_frames_png");
+  fs.rmSync(framesDir, { recursive: true, force: true });
+  fs.mkdirSync(framesDir, { recursive: true });
 
-  const masterMov = path.join(outDir, "rendered_master.mov");
-
-  console.log("🔍 [Gate 1] Running Closed-Loop DOM Overflow & IG Safe-Zone Critic...");
+  console.log("🔍 [Gate 1] Running Peak-Envelope + Screen ROI Critic...");
   const { timeline, serveUrl } = await validateTimelineAndSafeZone({
     timelinePath,
+    fpsOverride,
     keyframeOutDir: path.join(outDir, "keyframes"),
   });
 
-  console.log("🎬 [Stage 2] Rendering ProRes master via Remotion (ANGLE Vulkan)...");
+  console.log(
+    `🎬 [Stage 2] Rendering lossless PNG sequence via Remotion (ANGLE Vulkan, fps=${timeline.fps}, concurrency=${concurrency})...`,
+  );
   const composition = await selectComposition({
     serveUrl,
     id: "TechReelV2",
@@ -67,36 +80,46 @@ async function main() {
     },
   });
 
-  await renderMedia({
+  const renderStartMs = Date.now();
+  let lastLoggedPct = -1;
+  const framesOutput = await renderFrames({
     composition,
     serveUrl,
-    codec: "prores",
-    proResProfile: "hq",
-    outputLocation: masterMov,
-    overwrite: true,
+    outputDir: framesDir,
+    imageFormat: "png",
     browserExecutable: CHROME_EXECUTABLE,
     chromeMode: CHROME_EXECUTABLE ? "chrome-for-testing" : "headless-shell",
     chromiumOptions: CHROMIUM_OPTIONS,
-    concurrency: 2,
+    concurrency,
     inputProps: {
       timeline,
       showSafeZoneDebug: false,
       auditSafeZone: false,
     },
-    onProgress: ({ progress }) => {
-      const pct = Math.round(progress * 100);
-      if (pct % 25 === 0) {
-        process.stdout.write(`\r   -> Remotion ProRes progress: ${pct}%`);
+    onStart: () => {},
+    onFrameUpdate: (framesRendered) => {
+      const pct = Math.round((framesRendered / composition.durationInFrames) * 100);
+      if (pct % 25 === 0 && pct !== lastLoggedPct) {
+        lastLoggedPct = pct;
+        process.stdout.write(`\r   -> Remotion lossless PNG progress: ${pct}% (${framesRendered}/${composition.durationInFrames})`);
       }
     },
   });
   process.stdout.write("\n");
+  const renderSec = (Date.now() - renderStartMs) / 1000;
 
-  console.log("🚀 [Stage 3] Transcoding master -> H.264 NVENC (CQ 19, BT.709, 1% dither)...");
+  console.log(
+    "🚀 [Stage 3] Single-pass H.264 NVENC encode (lossless PNGs -> BT.709, 1% dither, spatial/temporal AQ)...",
+  );
+  const encodeStartMs = Date.now();
   const ffmpegArgs = [
     "-y",
+    "-framerate",
+    String(timeline.fps),
+    "-start_number",
+    String(framesOutput.assetsInfo.firstFrameIndex),
     "-i",
-    masterMov,
+    framesOutput.assetsInfo.imageSequenceName,
     ...(audioPath ? ["-i", audioPath] : []),
     "-c:v",
     "h264_nvenc",
@@ -150,14 +173,20 @@ async function main() {
     outMp4,
   ];
   execFileSync("ffmpeg", ffmpegArgs, { stdio: "inherit" });
+  const encodeSec = (Date.now() - encodeStartMs) / 1000;
 
-  // Clean intermediate master after successful encode
-  if (fs.existsSync(masterMov)) {
-    fs.unlinkSync(masterMov);
-  }
+  // Clean lossless PNG staging directory
+  fs.rmSync(framesDir, { recursive: true, force: true });
 
-  console.log("🔬 [Gate 2] Verifying BT.709 & stream metadata via ffprobe...");
-  const probeOut = execFileSync(
+  const totalSec = renderSec + encodeSec;
+  const effectiveFps = composition.durationInFrames / Math.max(0.001, totalSec);
+
+  console.log(
+    `⏱️  [Throughput] frames=${composition.durationInFrames}, render=${renderSec.toFixed(2)}s, nvenc_encode=${encodeSec.toFixed(2)}s, total=${totalSec.toFixed(2)}s, effective_fps=${effectiveFps.toFixed(2)}`,
+  );
+
+  console.log("🔬 [Gate 2] Verifying BT.709 & A/V drift via ffprobe...");
+  const probeJsonRaw = execFileSync(
     "ffprobe",
     [
       "-v",
@@ -165,13 +194,41 @@ async function main() {
       "-show_entries",
       "stream=codec_type,codec_name,width,height,r_frame_rate,duration,pix_fmt,color_space,color_primaries,color_transfer,sample_rate,channels",
       "-of",
-      "default=noprint_wrappers=1",
+      "json",
       outMp4,
     ],
     { encoding: "utf-8" },
   );
-  console.log(probeOut.trim());
-  console.log(`✅ [Done] Video written to: ${outMp4}`);
+  const probe = JSON.parse(probeJsonRaw) as {
+    streams: Array<Record<string, unknown>>;
+  };
+  const vStream = probe.streams.find((s) => s.codec_type === "video");
+  const aStream = probe.streams.find((s) => s.codec_type === "audio");
+  if (!vStream) throw new Error("Missing video stream in ffprobe output");
+  if (
+    vStream.color_space !== "bt709" ||
+    vStream.color_primaries !== "bt709" ||
+    vStream.color_transfer !== "bt709"
+  ) {
+    throw new Error(`BT.709 check failed: ${JSON.stringify(vStream)}`);
+  }
+  if (aStream) {
+    const vDur = Number(vStream.duration);
+    const aDur = Number(aStream.duration);
+    const driftMs = Math.abs(vDur - aDur) * 1000;
+    console.log(
+      `   -> Video: ${vStream.width}x${vStream.height} @ ${vStream.r_frame_rate} (${vStream.color_space}/${vStream.color_primaries}/${vStream.color_transfer}), dur=${vDur.toFixed(3)}s | Audio: ${aStream.codec_name} ${aStream.sample_rate}Hz ${aStream.channels}ch, dur=${aDur.toFixed(3)}s | A/V drift=${driftMs.toFixed(1)}ms`,
+    );
+    if (driftMs > 30) {
+      throw new Error(`A/V drift ${driftMs.toFixed(1)}ms > 30ms limit`);
+    }
+  } else {
+    console.log(
+      `   -> Video: ${vStream.width}x${vStream.height} @ ${vStream.r_frame_rate} (${vStream.color_space}/${vStream.color_primaries}/${vStream.color_transfer}), dur=${Number(vStream.duration).toFixed(3)}s`,
+    );
+  }
+
+  console.log(`✅ [Done] Single-pass NVENC video written to: ${outMp4}`);
 }
 
 main().catch((err) => {

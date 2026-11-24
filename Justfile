@@ -41,5 +41,5 @@ test-v2:
     cd v2 && npm test && npm run typecheck
 
 # Run full autonomous v2 video pipeline
-render-v2 topic="rclone" out="v2/out/rclone_v2.mp4":
-    v2/.venv/bin/python v2/pipeline/run_v2.py --topic "{{topic}}" --out "{{out}}"
+render-v2 topic="rclone" out="v2/out/rclone_v2.mp4" fps="60" concurrency="2":
+    v2/.venv/bin/python v2/pipeline/run_v2.py --topic "{{topic}}" --out "{{out}}" --fps {{fps}} --concurrency {{concurrency}}

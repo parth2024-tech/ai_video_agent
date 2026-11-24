@@ -18,10 +18,11 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from v2.pipeline.align_whisperx import WhisperXAligner
-from v2.pipeline.cache import StageCache, sha256_file, sha256_json
+from v2.pipeline.cache import StageCache, hash_directory_manifest, sha256_file, sha256_json
 from v2.pipeline.script_planner import build_script_plan
 from v2.pipeline.sfx_mixer import (
     DEFAULT_SFX_DIR,
+    DSP_SPEC_VERSION,
     LoudnessMetrics,
     assert_broadcast_loudness,
     generate_sfx_events,
@@ -81,10 +82,7 @@ def build_timeline_dict(
 
 
 def _sfx_pack_fingerprint(sfx_dir: Path) -> str:
-    entries = []
-    for p in sorted(sfx_dir.glob("*.wav")):
-        entries.append((p.name, sha256_file(p)))
-    return sha256_json(entries)
+    return hash_directory_manifest(sfx_dir, "*.wav")
 
 
 def run_v2_pipeline(
@@ -94,6 +92,7 @@ def run_v2_pipeline(
     speed: float = 1.12,
     pause_ms: int = 140,
     fps: int = 60,
+    concurrency: int = 2,
     skip_render: bool = False,
     use_cache: bool = True,
 ) -> Path:
@@ -114,7 +113,7 @@ def run_v2_pipeline(
             "voice": voice,
             "speed": speed,
             "pause_ms": pause_ms,
-            "model": "kokoro-v1.0-trimmed-v3",
+            "model": KokoroSynthesizer.TTS_SPEC_VERSION,
         }
     )
     tts_expected = ["manifest.json", "narration_raw.wav"] + [
@@ -205,7 +204,7 @@ def run_v2_pipeline(
             "narration_sha": narration_sha,
             "sfx_events": sfx_events,
             "sfx_pack_sha": _sfx_pack_fingerprint(DEFAULT_SFX_DIR),
-            "master_spec": "two-pass-linear-loudnorm-I-14-TP-1.5-LRA7",
+            "dsp_spec_version": DSP_SPEC_VERSION,
         }
     )
     if cache.has_files("mix", mix_key, ["master_audio.wav", "ebur128.json"]):
@@ -231,12 +230,14 @@ def run_v2_pipeline(
                     "integrated_lufs": loudness.integrated_lufs,
                     "lra_lu": loudness.lra_lu,
                     "true_peak_dbtp": loudness.true_peak_dbtp,
+                    "normalization_type": loudness.normalization_type,
                 },
             )
 
     print(
         f"    -> Broadcast Master OK: I={loudness.integrated_lufs:.2f} LUFS, "
-        f"LRA={loudness.lra_lu:.2f} LU, TP={loudness.true_peak_dbtp:.2f} dBTP"
+        f"LRA={loudness.lra_lu:.2f} LU, TP={loudness.true_peak_dbtp:.2f} dBTP "
+        f"({loudness.normalization_type})"
     )
 
     timeline = build_timeline_dict(
@@ -259,7 +260,7 @@ def run_v2_pipeline(
     if skip_render:
         return timeline_path
 
-    print("🎬 [5/5] Running Safe-Zone Critic + Remotion GPU (ANGLE Vulkan) + NVENC BT.709 mux...")
+    print(f"🎬 [5/5] Running Peak-Envelope ROI Critic + Remotion GPU (fps={fps}, concurrency={concurrency}) + Single-Pass NVENC BT.709...")
     render_env = os.environ.copy()
     render_env.pop("CUDA_VISIBLE_DEVICES", None)
     subprocess.run(
@@ -271,6 +272,10 @@ def run_v2_pipeline(
             str(timeline_path),
             "--audio",
             str(master_audio_wav),
+            "--fps",
+            str(fps),
+            "--concurrency",
+            str(concurrency),
             "--out",
             str(out_mp4),
         ],
@@ -289,6 +294,7 @@ def main() -> None:
     parser.add_argument("--speed", type=float, default=1.12, help="Speech rate multiplier")
     parser.add_argument("--pause-ms", type=int, default=140, help="Inter-beat silence pause in ms")
     parser.add_argument("--fps", type=int, default=60, choices=[30, 60], help="Output FPS")
+    parser.add_argument("--concurrency", type=int, default=2, help="Chromium render concurrency (2 for 4 GB VRAM)")
     parser.add_argument("--no-cache", action="store_true", help="Bypass SHA-256 stage cache")
     parser.add_argument("--skip-render", action="store_true", help="Stop after generating timeline.json and master_audio.wav")
     args = parser.parse_args()
@@ -304,6 +310,7 @@ def main() -> None:
         speed=args.speed,
         pause_ms=args.pause_ms,
         fps=args.fps,
+        concurrency=args.concurrency,
         skip_render=args.skip_render,
         use_cache=not args.no_cache,
     )
