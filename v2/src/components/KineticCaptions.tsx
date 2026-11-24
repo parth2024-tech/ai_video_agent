@@ -62,6 +62,10 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
   const boxScale = interpolate(boxSpring, [0, 1], [0.92, 1]);
   const underlineWidthPct = interpolate(boxSpring, [0, 1], [0, 100]);
 
+  let wordCursor = 0;
+  const normalizeWord = (s: string) =>
+    s.replace(/[.,!?;:'"()[\]]/g, "").toLowerCase();
+
   const renderTokenizedSegment = (segment: string, keyPrefix: string) => {
     if (!segment) return null;
     const tokens = segment.split(/(\s+)/);
@@ -69,10 +73,21 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
       if (/^\s+$/.test(token)) {
         return <span key={`${keyPrefix}-sp-${idx}`}>{token}</span>;
       }
-      const cleanToken = token.replace(/[.,!?;:]/g, "").toLowerCase();
-      const timing = beatWords.find(
-        (w) => w.word.replace(/[.,!?;:]/g, "").toLowerCase() === cleanToken,
-      );
+      const cleanToken = normalizeWord(token);
+      let matchedIdx = -1;
+      for (let i = wordCursor; i < beatWords.length; i++) {
+        if (normalizeWord(beatWords[i].word) === cleanToken) {
+          matchedIdx = i;
+          break;
+        }
+      }
+      if (matchedIdx >= 0) {
+        wordCursor = matchedIdx + 1;
+      }
+      const timing =
+        matchedIdx >= 0
+          ? beatWords[matchedIdx]
+          : beatWords.find((w) => normalizeWord(w.word) === cleanToken);
       const isSpoken = timing ? currentMs >= timing.start_ms : true;
       const isCurrent =
         timing ? currentMs >= timing.start_ms && currentMs <= timing.end_ms : false;
@@ -119,7 +134,7 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
       {/* Headline with HarfBuzz shaping + Figma selection box */}
       <h1
         data-overflow-check="true"
-        className="text-[48px] leading-[1.18] font-extrabold tracking-tight text-slate-50"
+        className="py-2 text-[48px] leading-[1.22] font-extrabold tracking-tight text-slate-50"
       >
         {renderTokenizedSegment(beforeText, "pre")}
         {matchedPhrase && (

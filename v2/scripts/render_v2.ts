@@ -20,6 +20,14 @@ function parseArg(flag: string, fallback: string): string {
   return fallback;
 }
 
+function parseOptionalArg(flag: string): string | null {
+  const idx = process.argv.indexOf(flag);
+  if (idx >= 0 && process.argv[idx + 1]) {
+    return process.argv[idx + 1];
+  }
+  return null;
+}
+
 async function main() {
   const timelinePath = path.resolve(
     V2_ROOT,
@@ -29,6 +37,11 @@ async function main() {
     V2_ROOT,
     parseArg("--out", "out/test_5s_v2.mp4"),
   );
+  const audioArg = parseOptionalArg("--audio");
+  const audioPath = audioArg ? path.resolve(V2_ROOT, audioArg) : null;
+  if (audioPath && !fs.existsSync(audioPath)) {
+    throw new Error(`Audio file not found: ${audioPath}`);
+  }
   const outDir = path.dirname(outMp4);
   fs.mkdirSync(outDir, { recursive: true });
 
@@ -84,6 +97,7 @@ async function main() {
     "-y",
     "-i",
     masterMov,
+    ...(audioPath ? ["-i", audioPath] : []),
     "-c:v",
     "h264_nvenc",
     "-preset",
@@ -114,6 +128,23 @@ async function main() {
     "bt709",
     "-pix_fmt",
     "yuv420p",
+    ...(audioPath
+      ? [
+          "-map",
+          "0:v:0",
+          "-map",
+          "1:a:0",
+          "-c:a",
+          "aac",
+          "-b:a",
+          "192k",
+          "-ar",
+          "48000",
+          "-ac",
+          "2",
+          "-shortest",
+        ]
+      : []),
     "-movflags",
     "+faststart",
     outMp4,
@@ -131,10 +162,8 @@ async function main() {
     [
       "-v",
       "error",
-      "-select_streams",
-      "v:0",
       "-show_entries",
-      "stream=codec_name,width,height,r_frame_rate,duration,pix_fmt,color_space,color_primaries,color_transfer",
+      "stream=codec_type,codec_name,width,height,r_frame_rate,duration,pix_fmt,color_space,color_primaries,color_transfer,sample_rate,channels",
       "-of",
       "default=noprint_wrappers=1",
       outMp4,
@@ -142,7 +171,7 @@ async function main() {
     { encoding: "utf-8" },
   );
   console.log(probeOut.trim());
-  console.log(`✅ [Done] Phase 1 proof video written to: ${outMp4}`);
+  console.log(`✅ [Done] Video written to: ${outMp4}`);
 }
 
 main().catch((err) => {
