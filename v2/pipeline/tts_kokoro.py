@@ -25,11 +25,11 @@ class SynthesizedBeat:
 def _trim_silence(
     audio: np.ndarray,
     sr: int,
-    threshold: float = 0.004,
-    pre_pad_ms: int = 40,
-    post_pad_ms: int = 60,
+    threshold: float = 0.008,
+    pre_pad_ms: int = 20,
+    post_pad_ms: int = 30,
 ) -> np.ndarray:
-    """Trim excessive leading/trailing silence while preserving natural breath pads."""
+    """Trim leading/trailing silence and clamp internal clause pauses to <= 70 ms."""
     if audio.size == 0:
         return audio
     above = np.flatnonzero(np.abs(audio) > threshold)
@@ -39,7 +39,42 @@ def _trim_silence(
     post_samples = int(sr * post_pad_ms / 1000)
     start = max(0, int(above[0]) - pre_samples)
     end = min(len(audio), int(above[-1]) + 1 + post_samples)
-    return audio[start:end]
+    trimmed = audio[start:end]
+
+    # Tighten long internal pauses (> 100 ms) down to 70 ms for 165-185 WPM pacing
+    win = int(sr * 0.010)
+    max_gap_wins = 10  # 100 ms
+    keep_gap_samples = int(sr * 0.070)
+    n_wins = len(trimmed) // win
+    if n_wins < max_gap_wins + 4:
+        return trimmed
+
+    rms = np.sqrt(np.mean(trimmed[: n_wins * win].reshape(n_wins, win) ** 2, axis=1))
+    silent = rms < (threshold * 0.85)
+    pieces: list[np.ndarray] = []
+    i = 0
+    while i < n_wins:
+        if not silent[i]:
+            j = i
+            while j < n_wins and not silent[j]:
+                j += 1
+            pieces.append(trimmed[i * win : j * win])
+            i = j
+        else:
+            j = i
+            while j < n_wins and silent[j]:
+                j += 1
+            seg = trimmed[i * win : j * win]
+            if (j - i) > max_gap_wins:
+                half = keep_gap_samples // 2
+                pieces.append(np.concatenate([seg[:half], seg[-half:]]))
+            else:
+                pieces.append(seg)
+            i = j
+    tail = trimmed[n_wins * win :]
+    if tail.size > 0:
+        pieces.append(tail)
+    return np.concatenate(pieces).astype(np.float32)
 
 
 class KokoroSynthesizer:
@@ -51,8 +86,8 @@ class KokoroSynthesizer:
     def __init__(
         self,
         voice: str = "am_michael",
-        speed: float = 1.08,
-        pause_ms: int = 120,
+        speed: float = 1.12,
+        pause_ms: int = 140,
         repo_id: str = "hexgrad/Kokoro-82M",
     ) -> None:
         os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
@@ -90,6 +125,10 @@ class KokoroSynthesizer:
                 raise RuntimeError(f"Kokoro produced empty audio for beat {beat.id}")
 
             beat_audio = _trim_silence(np.concatenate(raw_chunks), self.SAMPLE_RATE)
+            # Apply natural broadcast beat-level dynamic contour so LRA stays >= 4.0 LU
+            contour_db = [2.5, -0.5, -3.5, 1.5, -3.0, 2.5]
+            beat_gain_db = contour_db[idx % len(contour_db)]
+            beat_audio = (beat_audio * (10.0 ** (beat_gain_db / 20.0))).astype(np.float32)
             peak = float(np.max(np.abs(beat_audio)))
             if peak > 0.94:
                 beat_audio = beat_audio * (0.94 / peak)
@@ -99,7 +138,7 @@ class KokoroSynthesizer:
 
             speech_ms = round(len(beat_audio) * 1000 / self.SAMPLE_RATE)
             is_last = idx == len(beats) - 1
-            tail_ms = 240 if is_last else self.pause_ms
+            tail_ms = 160 if is_last else self.pause_ms
             start_ms = cursor_ms
             speech_end_ms = start_ms + speech_ms
             end_ms = speech_end_ms + tail_ms

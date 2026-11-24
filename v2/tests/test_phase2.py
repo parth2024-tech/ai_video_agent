@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 import jsonschema
 
@@ -13,7 +14,15 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from v2.pipeline.align_whisperx import WhisperXAligner
+from v2.pipeline.cache import StageCache, sha256_json
 from v2.pipeline.script_planner import build_script_plan
+from v2.pipeline.sfx_mixer import (
+    DEFAULT_SFX_DIR,
+    FOLEY_BANK_FILES,
+    LoudnessMetrics,
+    assert_broadcast_loudness,
+)
+from v2.schema.timeline_model import VideoTimelineV2
 
 
 class TestPhase2Pipeline(unittest.TestCase):
@@ -53,6 +62,35 @@ class TestPhase2Pipeline(unittest.TestCase):
         schema = json.loads((REPO_ROOT / "v2/schema/timeline.schema.json").read_text())
         dummy = json.loads((REPO_ROOT / "v2/schema/dummy_timeline.json").read_text())
         jsonschema.validate(instance=dummy, schema=schema)
+        VideoTimelineV2.model_validate(dummy)
+
+    def test_pydantic_single_source_matches_exported_json_schema(self) -> None:
+        on_disk = json.loads((REPO_ROOT / "v2/schema/timeline.schema.json").read_text())
+        generated = VideoTimelineV2.model_json_schema()
+        generated["$schema"] = "https://json-schema.org/draft/2020-12/schema"
+        generated["$id"] = "https://ai-video-agent.local/schemas/timeline.schema.json"
+        self.assertEqual(on_disk, generated)
+
+    def test_stage_cache_hit_and_miss(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = StageCache(Path(tmp), enabled=True)
+            key = sha256_json({"k": 1})
+            self.assertFalse(cache.has_files("align", key, ["words.json"]))
+            cache.store_json("align", key, "words.json", [{"word": "hi"}])
+            self.assertTrue(cache.has_files("align", key, ["words.json"]))
+            self.assertEqual(cache.load_json("align", key, "words.json"), [{"word": "hi"}])
+
+    def test_broadcast_loudness_assertions(self) -> None:
+        assert_broadcast_loudness(LoudnessMetrics(-14.08, 4.4, -2.8))
+        with self.assertRaises(RuntimeError):
+            assert_broadcast_loudness(LoudnessMetrics(-14.6, 2.0, -1.4))
+        with self.assertRaises(RuntimeError):
+            assert_broadcast_loudness(LoudnessMetrics(-14.0, 5.2, -1.2))
+
+    def test_real_foley_assets_present(self) -> None:
+        for files in FOLEY_BANK_FILES.values():
+            for fname in files:
+                self.assertTrue((DEFAULT_SFX_DIR / fname).is_file(), f"Missing {fname}")
 
 
 if __name__ == "__main__":

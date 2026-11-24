@@ -66,9 +66,9 @@ def build_script_plan(topic: str) -> ScriptPlan:
             beats=[
                 BeatPlan(
                     id=1,
-                    narration="Stop paying for cloud sync. Rclone is an open-source superpower for your Mac.",
-                    headline="Stop paying for cloud sync. Rclone is an open-source superpower for your Mac.",
-                    highlight_phrase="open-source superpower",
+                    narration="Stop paying for cloud sync apps. Rclone is pure open-source CLI power for your Mac.",
+                    headline="Stop paying for cloud sync apps. Rclone is pure open-source CLI power for your Mac.",
+                    highlight_phrase="open-source CLI power",
                     camera_mode="HERO_ISOMETRIC",
                     accent_color="#00F0FF",
                     notification=NotificationSpec(
@@ -93,8 +93,8 @@ def build_script_plan(topic: str) -> ScriptPlan:
                 ),
                 BeatPlan(
                     id=2,
-                    narration="Stream terabytes directly from Google Drive to AWS S3 with zero local disk.",
-                    headline="Stream terabytes directly from Google Drive to AWS S3 with zero local disk.",
+                    narration="Stream terabytes from Google Drive straight to AWS S3 with zero local disk used.",
+                    headline="Stream terabytes from Google Drive straight to AWS S3 with zero local disk used.",
                     highlight_phrase="zero local disk",
                     camera_mode="SCREEN_FOCUS",
                     accent_color="#10B981",
@@ -120,8 +120,8 @@ def build_script_plan(topic: str) -> ScriptPlan:
                 ),
                 BeatPlan(
                     id=3,
-                    narration="One command mounts any cloud bucket as a virtual hard drive in Finder.",
-                    headline="One command mounts any cloud bucket as a virtual hard drive in Finder.",
+                    narration="Run one command to mount any cloud bucket as a virtual hard drive in Finder.",
+                    headline="Run one command to mount any cloud bucket as a virtual hard drive in Finder.",
                     highlight_phrase="virtual hard drive",
                     camera_mode="KEYBOARD_MACRO",
                     accent_color="#38BDF8",
@@ -147,8 +147,8 @@ def build_script_plan(topic: str) -> ScriptPlan:
                 ),
                 BeatPlan(
                     id=4,
-                    narration="Rclone Crypt locks every file with AES-256 before it leaves your laptop.",
-                    headline="Rclone Crypt locks every file with AES-256 before it leaves your laptop.",
+                    narration="Rclone Crypt locks all files with AES-256 keys before they leave your laptop.",
+                    headline="Rclone Crypt locks all files with AES-256 keys before they leave your laptop.",
                     highlight_phrase="AES-256",
                     camera_mode="SCREEN_FOCUS",
                     accent_color="#FB7185",
@@ -174,9 +174,9 @@ def build_script_plan(topic: str) -> ScriptPlan:
                 ),
                 BeatPlan(
                     id=5,
-                    narration="It verifies MD5 checksums, resumes dropped transfers, and automates nightly backups.",
-                    headline="It verifies MD5 checksums, resumes dropped transfers, and automates nightly backups.",
-                    highlight_phrase="MD5 checksums",
+                    narration="It checks MD5 hashes, resumes dropped syncs, and runs nightly backups fast.",
+                    headline="It checks MD5 hashes, resumes dropped syncs, and runs nightly backups fast.",
+                    highlight_phrase="MD5 hashes",
                     camera_mode="HERO_ISOMETRIC",
                     accent_color="#FBBF24",
                     notification=NotificationSpec(
@@ -201,8 +201,8 @@ def build_script_plan(topic: str) -> ScriptPlan:
                 ),
                 BeatPlan(
                     id=6,
-                    narration="Save this setup now and comment RCLONE for the complete command cheatsheet.",
-                    headline="Save this setup now and comment RCLONE for the complete command cheatsheet.",
+                    narration="Save this tip now and comment RCLONE to get the full command cheatsheet.",
+                    headline="Save this tip now and comment RCLONE to get the full command cheatsheet.",
                     highlight_phrase="comment RCLONE",
                     camera_mode="WIDE_DESK",
                     accent_color="#00F0FF",

@@ -30,6 +30,11 @@ bench:
 schema-diff:
     atlas schema diff
 
+# Generate JSON Schema and TypeScript types from Pydantic v2 Single Source of Truth
+schema-gen:
+    v2/.venv/bin/python v2/schema/timeline_model.py --out v2/schema/timeline.schema.json
+    cd v2 && npx json2ts -i schema/timeline.schema.json -o src/types/timeline.ts --bannerComment "/* eslint-disable */ /* Auto-generated from v2/schema/timeline_model.py via just schema-gen. DO NOT EDIT BY HAND. */"
+
 # Run v2 Phase 2 + Step 0 critic unit tests
 test-v2:
     v2/.venv/bin/python -m unittest v2/tests/test_phase2.py -v

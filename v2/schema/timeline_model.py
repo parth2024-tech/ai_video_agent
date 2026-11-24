@@ -1,0 +1,138 @@
+"""Single Source of Truth Pydantic v2 schema for the v2 video timeline contract."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+from typing import Literal, Optional
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class SafeZone(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    top: int = Field(..., ge=0)
+    bottom: int = Field(..., le=1920)
+    left: int = Field(..., ge=0)
+    right: int = Field(..., le=1080)
+
+
+class ScreenLine(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: str = Field(..., max_length=48)
+    detail: str = Field(..., max_length=72)
+    tone: Literal["cyan", "emerald", "amber", "rose", "slate"]
+
+
+class Screen(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    window_title: str = Field(..., min_length=1, max_length=64)
+    mode: Literal[
+        "terminal_remotes",
+        "cloud_transfer",
+        "finder_mount",
+        "crypt_vault",
+        "backup_check",
+        "cta_dm",
+    ]
+    command: str = Field(..., max_length=96)
+    subtitle: Optional[str] = Field(default=None, max_length=96)
+    metric_label: Optional[str] = Field(default=None, max_length=48)
+    metric_value: Optional[str] = Field(default=None, max_length=48)
+    progress_pct: Optional[float] = Field(default=None, ge=0, le=100)
+    lines: list[ScreenLine]
+
+
+class Notification(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(..., max_length=48)
+    body: str = Field(..., max_length=72)
+
+
+class Beat(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: int = Field(..., ge=1)
+    start_ms: int = Field(..., ge=0)
+    end_ms: int = Field(..., ge=1)
+    camera_mode: Literal[
+        "HERO_ISOMETRIC",
+        "SCREEN_FOCUS",
+        "KEYBOARD_MACRO",
+        "WIDE_DESK",
+    ]
+    accent_color: str = Field(..., pattern=r"^#[0-9a-fA-F]{6}$")
+    headline: str = Field(..., min_length=1, max_length=140)
+    highlight_phrase: str = Field(..., min_length=1)
+    notification: Optional[Notification] = None
+    screen: Screen
+
+
+class WordTiming(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    word: str = Field(..., min_length=1)
+    start_ms: int = Field(..., ge=0)
+    end_ms: int = Field(..., ge=1)
+    beat_id: int = Field(..., ge=1)
+    emphasis: bool = Field(default=False)
+
+
+class SfxEvent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal[
+        "keystroke",
+        "ui_pop",
+        "whoosh_in",
+        "notify_chime",
+        "success_tick",
+    ]
+    at_ms: int = Field(..., ge=0)
+    gain_db: float = Field(..., ge=-48, le=6)
+
+
+class VideoTimelineV2(BaseModel):
+    """Canonical timeline manifest for the v2 Remotion + Audio/NVENC pipeline."""
+
+    model_config = ConfigDict(extra="forbid", title="VideoTimelineV2")
+
+    version: Literal["2.0"]
+    topic: str = Field(..., min_length=1)
+    fps: Literal[30, 60]
+    width: Literal[1080]
+    height: Literal[1920]
+    duration_ms: int = Field(..., ge=500)
+    safe_zone: SafeZone
+    beats: list[Beat] = Field(..., min_length=1)
+    words: list[WordTiming]
+    sfx_events: list[SfxEvent]
+
+
+def export_json_schema(out_path: Path) -> str:
+    schema = VideoTimelineV2.model_json_schema()
+    schema["$schema"] = "https://json-schema.org/draft/2020-12/schema"
+    schema["$id"] = "https://ai-video-agent.local/schemas/timeline.schema.json"
+    rendered = json.dumps(schema, indent=2) + "\n"
+    out_path.write_text(rendered, encoding="utf-8")
+    return rendered
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Export canonical timeline.schema.json from Pydantic v2")
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=Path(__file__).resolve().parent / "timeline.schema.json",
+    )
+    args = parser.parse_args()
+    export_json_schema(args.out)
+    print(f"✅ Exported canonical JSON Schema -> {args.out}")
+
+
+if __name__ == "__main__":
+    main()

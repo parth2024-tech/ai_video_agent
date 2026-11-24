@@ -1,4 +1,4 @@
-"""End-to-end v2 pipeline orchestrator: Script -> Kokoro-82M -> WhisperX -> SFX Mix -> Remotion + NVENC."""
+"""End-to-end v2 pipeline orchestrator with SHA-256 stage cache & broadcast audio gates."""
 
 from __future__ import annotations
 
@@ -10,26 +10,37 @@ import sys
 from pathlib import Path
 from typing import Any
 import jsonschema
+import numpy as np
+import soundfile as sf
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from v2.pipeline.align_whisperx import WhisperXAligner
+from v2.pipeline.cache import StageCache, sha256_file, sha256_json
 from v2.pipeline.script_planner import build_script_plan
-from v2.pipeline.sfx_mixer import generate_sfx_events, mix_master_audio
-from v2.pipeline.tts_kokoro import KokoroSynthesizer
+from v2.pipeline.sfx_mixer import (
+    DEFAULT_SFX_DIR,
+    LoudnessMetrics,
+    assert_broadcast_loudness,
+    generate_sfx_events,
+    mix_master_audio,
+)
+from v2.pipeline.tts_kokoro import KokoroSynthesizer, SynthesizedBeat
+from v2.schema.timeline_model import VideoTimelineV2
 
 
 V2_ROOT = REPO_ROOT / "v2"
 SCHEMA_PATH = V2_ROOT / "schema" / "timeline.schema.json"
+CACHE_DIR = V2_ROOT / ".cache"
 
 
 def build_timeline_dict(
     topic: str,
     fps: int,
     duration_ms: int,
-    beats_synth: list[Any],
+    beats_synth: list[SynthesizedBeat],
     words: list[dict[str, Any]],
     sfx_events: list[dict[str, Any]],
 ) -> dict[str, Any]:
@@ -69,36 +80,164 @@ def build_timeline_dict(
     }
 
 
+def _sfx_pack_fingerprint(sfx_dir: Path) -> str:
+    entries = []
+    for p in sorted(sfx_dir.glob("*.wav")):
+        entries.append((p.name, sha256_file(p)))
+    return sha256_json(entries)
+
+
 def run_v2_pipeline(
     topic: str,
     out_mp4: Path,
     voice: str = "am_michael",
-    speed: float = 1.08,
+    speed: float = 1.12,
+    pause_ms: int = 140,
     fps: int = 60,
     skip_render: bool = False,
+    use_cache: bool = True,
 ) -> Path:
     os.environ["CUDA_VISIBLE_DEVICES"] = ""
 
     work_dir = V2_ROOT / "out" / "run_artifacts"
     work_dir.mkdir(parents=True, exist_ok=True)
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
+    cache = StageCache(CACHE_DIR, enabled=use_cache)
 
-    print(f"✍️  [1/5] Planning 6-beat choreography for '{topic}'...")
+    print(f"✍️  [1/5] Planning choreography for '{topic}'...")
     plan = build_script_plan(topic)
 
-    print(f"🎙️  [2/5] Synthesizing CPU Kokoro-82M speech (voice={voice}, speed={speed})...")
-    tts = KokoroSynthesizer(voice=voice, speed=speed)
-    beats_synth, narration_wav, duration_ms = tts.synthesize_beats(plan.beats, work_dir)
-    print(f"    -> {len(beats_synth)} beat stems synthesized ({duration_ms / 1000:.2f}s total).")
+    # Stage 2: TTS (content-addressed cache)
+    tts_key = sha256_json(
+        {
+            "beats": [{"id": b.id, "narration": b.narration} for b in plan.beats],
+            "voice": voice,
+            "speed": speed,
+            "pause_ms": pause_ms,
+            "model": "kokoro-v1.0-trimmed-v3",
+        }
+    )
+    tts_expected = ["manifest.json", "narration_raw.wav"] + [
+        f"beat_{b.id}.wav" for b in plan.beats
+    ]
+    if cache.has_files("tts", tts_key, tts_expected):
+        print(f"🎙️  [2/5] Cache HIT for Kokoro-82M TTS ({tts_key[:10]})...")
+        manifest = cache.load_json("tts", tts_key, "manifest.json")
+        narration_wav = cache.copy_from_cache(
+            "tts", tts_key, "narration_raw.wav", work_dir / "narration_raw.wav"
+        )
+        duration_ms = int(manifest["duration_ms"])
+        beats_synth: list[SynthesizedBeat] = []
+        beat_by_id = {b.id: b for b in plan.beats}
+        for bm in manifest["beats"]:
+            bid = int(bm["id"])
+            wav_path = cache.copy_from_cache(
+                "tts", tts_key, f"beat_{bid}.wav", work_dir / f"beat_{bid}.wav"
+            )
+            audio_24k, _ = sf.read(str(wav_path), dtype="float32")
+            beats_synth.append(
+                SynthesizedBeat(
+                    beat=beat_by_id[bid],
+                    wav_path=wav_path,
+                    audio_24k=np.asarray(audio_24k, dtype=np.float32),
+                    start_ms=int(bm["start_ms"]),
+                    end_ms=int(bm["end_ms"]),
+                    speech_end_ms=int(bm["speech_end_ms"]),
+                )
+            )
+    else:
+        print(
+            f"🎙️  [2/5] Synthesizing CPU Kokoro-82M speech (voice={voice}, speed={speed}, pause={pause_ms}ms)..."
+        )
+        tts = KokoroSynthesizer(voice=voice, speed=speed, pause_ms=pause_ms)
+        beats_synth, narration_wav, duration_ms = tts.synthesize_beats(plan.beats, work_dir)
+        if cache.enabled:
+            cache.copy_into_cache("tts", tts_key, narration_wav, "narration_raw.wav")
+            for sb in beats_synth:
+                cache.copy_into_cache("tts", tts_key, sb.wav_path, f"beat_{sb.beat.id}.wav")
+            cache.store_json(
+                "tts",
+                tts_key,
+                "manifest.json",
+                {
+                    "duration_ms": duration_ms,
+                    "beats": [
+                        {
+                            "id": sb.beat.id,
+                            "start_ms": sb.start_ms,
+                            "end_ms": sb.end_ms,
+                            "speech_end_ms": sb.speech_end_ms,
+                        }
+                        for sb in beats_synth
+                    ],
+                },
+            )
 
-    print("⏱️  [3/5] Running CPU WhisperX forced word-level alignment...")
-    aligner = WhisperXAligner(language_code="en")
-    words = aligner.align_beats(beats_synth)
-    print(f"    -> Aligned {len(words)} words with millisecond precision.")
+    # Stage 3: WhisperX Alignment (content-addressed cache)
+    narration_sha = sha256_file(narration_wav)
+    align_key = sha256_json(
+        {
+            "narration_sha": narration_sha,
+            "headlines": [
+                {"id": b.id, "headline": b.headline, "highlight": b.highlight_phrase}
+                for b in plan.beats
+            ],
+            "aligner": "whisperx-wav2vec2-en-v1",
+        }
+    )
+    if cache.has_files("align", align_key, ["words.json"]):
+        print(f"⏱️  [3/5] Cache HIT for WhisperX alignment ({align_key[:10]})...")
+        words = cache.load_json("align", align_key, "words.json")
+    else:
+        print("⏱️  [3/5] Running CPU WhisperX forced word-level alignment...")
+        aligner = WhisperXAligner(language_code="en")
+        words = aligner.align_beats(beats_synth)
+        if cache.enabled:
+            cache.store_json("align", align_key, "words.json", words)
 
-    print("🎛️  [4/5] Mixing SFX + sidechain-compressed ambient bed (-14 LUFS)...")
+    wpm = len(words) / (duration_ms / 60000.0)
+    print(f"    -> {len(words)} words across {duration_ms / 1000:.2f}s ({wpm:.1f} WPM).")
+
+    # Stage 4: Real Foley SFX + Two-Pass Linear Loudnorm (content-addressed cache)
     sfx_events = generate_sfx_events(beats_synth, words)
-    master_audio_wav = mix_master_audio(narration_wav, sfx_events, duration_ms, work_dir)
+    mix_key = sha256_json(
+        {
+            "narration_sha": narration_sha,
+            "sfx_events": sfx_events,
+            "sfx_pack_sha": _sfx_pack_fingerprint(DEFAULT_SFX_DIR),
+            "master_spec": "two-pass-linear-loudnorm-I-14-TP-1.5-LRA7",
+        }
+    )
+    if cache.has_files("mix", mix_key, ["master_audio.wav", "ebur128.json"]):
+        print(f"🎛️  [4/5] Cache HIT for mastered broadcast audio ({mix_key[:10]})...")
+        master_audio_wav = cache.copy_from_cache(
+            "mix", mix_key, "master_audio.wav", work_dir / "master_audio.wav"
+        )
+        raw_metrics = cache.load_json("mix", mix_key, "ebur128.json")
+        loudness = LoudnessMetrics(**raw_metrics)
+        assert_broadcast_loudness(loudness)
+    else:
+        print("🎛️  [4/5] Mixing real CC0/MIT foley + two-pass linear loudnorm...")
+        master_audio_wav, loudness = mix_master_audio(
+            narration_wav, sfx_events, duration_ms, work_dir
+        )
+        if cache.enabled:
+            cache.copy_into_cache("mix", mix_key, master_audio_wav, "master_audio.wav")
+            cache.store_json(
+                "mix",
+                mix_key,
+                "ebur128.json",
+                {
+                    "integrated_lufs": loudness.integrated_lufs,
+                    "lra_lu": loudness.lra_lu,
+                    "true_peak_dbtp": loudness.true_peak_dbtp,
+                },
+            )
+
+    print(
+        f"    -> Broadcast Master OK: I={loudness.integrated_lufs:.2f} LUFS, "
+        f"LRA={loudness.lra_lu:.2f} LU, TP={loudness.true_peak_dbtp:.2f} dBTP"
+    )
 
     timeline = build_timeline_dict(
         topic=plan.topic,
@@ -108,6 +247,8 @@ def run_v2_pipeline(
         words=words,
         sfx_events=sfx_events,
     )
+    # Validate via Single Source of Truth Pydantic v2 model + exported JSON Schema
+    VideoTimelineV2.model_validate(timeline)
     schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
     jsonschema.validate(instance=timeline, schema=schema)
 
@@ -145,8 +286,10 @@ def main() -> None:
     parser.add_argument("--topic", type=str, default="rclone", help="Product/topic name or URL")
     parser.add_argument("--out", type=str, default="v2/out/rclone_v2.mp4", help="Final MP4 output path")
     parser.add_argument("--voice", type=str, default="am_michael", help="Kokoro voice preset")
-    parser.add_argument("--speed", type=float, default=1.08, help="Speech rate multiplier")
+    parser.add_argument("--speed", type=float, default=1.12, help="Speech rate multiplier")
+    parser.add_argument("--pause-ms", type=int, default=140, help="Inter-beat silence pause in ms")
     parser.add_argument("--fps", type=int, default=60, choices=[30, 60], help="Output FPS")
+    parser.add_argument("--no-cache", action="store_true", help="Bypass SHA-256 stage cache")
     parser.add_argument("--skip-render", action="store_true", help="Stop after generating timeline.json and master_audio.wav")
     args = parser.parse_args()
 
@@ -159,8 +302,10 @@ def main() -> None:
         out_mp4=out_path,
         voice=args.voice,
         speed=args.speed,
+        pause_ms=args.pause_ms,
         fps=args.fps,
         skip_render=args.skip_render,
+        use_cache=not args.no_cache,
     )
     print(f"🎉 [v2 Complete] Output ready: {result}")
 
