@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,12 +28,67 @@ function parseArg(flag: string, fallback: string): string {
   return fallback;
 }
 
+function parseOptionalArg(flag: string): string | null {
+  const idx = process.argv.indexOf(flag);
+  if (idx >= 0 && process.argv[idx + 1]) {
+    return process.argv[idx + 1];
+  }
+  return null;
+}
+
+function computeCodeProvenance(): {
+  gitHead: string;
+  gitDirty: boolean;
+  sourceTreeSha256: string;
+} {
+  let gitHead = "unknown";
+  let gitDirty = false;
+  try {
+    gitHead = execFileSync("git", ["rev-parse", "HEAD"], {
+      cwd: path.resolve(V2_ROOT, ".."),
+      encoding: "utf-8",
+    }).trim();
+    const status = execFileSync("git", ["status", "--porcelain"], {
+      cwd: path.resolve(V2_ROOT, ".."),
+      encoding: "utf-8",
+    }).trim();
+    gitDirty = status.length > 0;
+  } catch {
+    // Non-git fallback
+  }
+
+  const hash = crypto.createHash("sha256");
+  const filesToHash = [
+    "schema/timeline.ts",
+    "src/compositions/TechReelV2.tsx",
+    "src/components/MacBookStage3D.tsx",
+    "src/components/KineticCaptions.tsx",
+    "src/components/NotificationCard.tsx",
+    "src/components/SafeZoneAuditor.tsx",
+    "scripts/critic_pixels.ts",
+    "scripts/critic_vlm.ts",
+    "scripts/run_critic.ts",
+  ];
+  for (const rel of filesToHash) {
+    const abs = path.join(V2_ROOT, rel);
+    if (fs.existsSync(abs)) {
+      hash.update(rel);
+      hash.update(fs.readFileSync(abs));
+    }
+  }
+
+  return {
+    gitHead,
+    gitDirty,
+    sourceTreeSha256: hash.digest("hex"),
+  };
+}
+
 async function main() {
-  const timelinePath = path.resolve(
-    V2_ROOT,
-    parseArg("--timeline", "schema/dummy_timeline.json"),
-  );
+  const timelineArg = parseArg("--timeline", "schema/dummy_timeline.json");
+  const timelinePath = path.resolve(V2_ROOT, timelineArg);
   const sampleStep = Math.max(1, Number(parseArg("--step", "5")));
+  const customReportArg = parseOptionalArg("--out-report");
   const outDir = path.join(V2_ROOT, "out", "critic_frames");
   fs.mkdirSync(outDir, { recursive: true });
 
@@ -64,9 +121,10 @@ async function main() {
     keyframeSet.add(midF);
   }
   const sampledFrames = Array.from(frameSet).sort((a, b) => a - b);
+  const provenance = computeCodeProvenance();
 
   console.log(
-    `🔬 [Step 0 Critic] Sampling ${sampledFrames.length} frames (step=${sampleStep} + beat boundaries/midpoints) from ${timelinePath}...`,
+    `🔬 [Step 0 Critic] Fresh Remotion renderStill sampling ${sampledFrames.length} frames (step=${sampleStep}) from ${path.relative(V2_ROOT, timelinePath)} (git=${provenance.gitHead.slice(0, 7)}${provenance.gitDirty ? "-dirty" : ""})...`,
   );
 
   const serveUrl = await bundle({
@@ -160,7 +218,10 @@ async function main() {
   const vlmTargets = samples
     .filter((s) => keyframeSet.has(s.frame))
     .map((s) => ({ frame: s.frame, beatId: s.beatId, pngPath: s.pngPath }));
-  const advisoryVlm = await runAdvisoryVlmCritic(vlmTargets);
+  const advisoryVlm = await runAdvisoryVlmCritic(
+    vlmTargets,
+    path.join(V2_ROOT, "out", "vlm_cache"),
+  );
 
   // Summarize violations by gate
   const byGate = new Map<string, CriticGateViolation[]>();
@@ -171,8 +232,12 @@ async function main() {
   }
 
   const reportPayload = {
-    timelinePath,
+    generatedAt: new Date().toISOString(),
+    renderSource: "fresh_remotion_renderStill_of_timeline",
+    timelineRelPath: path.relative(V2_ROOT, timelinePath),
+    provenance,
     sampledFrameCount: samples.length,
+    sampleStep,
     summary,
     gateCounts: Object.fromEntries(
       Array.from(byGate.entries()).map(([gate, list]) => [gate, list.length]),
@@ -184,16 +249,24 @@ async function main() {
   const reportOut = path.join(V2_ROOT, "out", "critic_report.json");
   fs.writeFileSync(reportOut, JSON.stringify(reportPayload, null, 2), "utf-8");
 
+  if (customReportArg) {
+    const customOut = path.resolve(V2_ROOT, customReportArg);
+    fs.mkdirSync(path.dirname(customOut), { recursive: true });
+    fs.writeFileSync(customOut, JSON.stringify(reportPayload, null, 2), "utf-8");
+  }
+
   console.log("\n📊 [Step 0 Summary Metrics]");
-  console.log(`   frame0LumaVariance   : ${summary.frame0LumaVariance.toFixed(1)}`);
-  console.log(`   frame0CaptionOpacity : ${summary.frame0CaptionOpacity.toFixed(2)}`);
-  console.log(`   minCaptionContrast   : ${summary.minCaptionContrast.toFixed(2)}`);
-  console.log(`   maxFloorBandingRunPx : ${summary.maxFloorBandingRunPx} px`);
-  console.log(`   maxFloorSeamEdge     : ${summary.maxFloorSeamEdge.toFixed(2)}`);
-  console.log(`   maxMotionMadPerFrame : ${summary.maxMotionMadPerFrame.toFixed(4)}`);
-  console.log(`   unmarkedMotionSpikes : ${summary.unmarkedMotionSpikes}`);
-  console.log(`   advisoryVlm          : ${advisoryVlm.status}`);
-  console.log(`   reportFile           : ${reportOut}`);
+  console.log(`   frame0LumaVariance         : ${summary.frame0LumaVariance.toFixed(1)}`);
+  console.log(`   frame0CaptionOpacity       : ${summary.frame0CaptionOpacity.toFixed(2)}`);
+  console.log(`   minActiveCaptionContrast   : ${summary.minActiveCaptionContrast.toFixed(2)}`);
+  console.log(`   minInactiveCaptionContrast : ${summary.minInactiveCaptionContrast.toFixed(2)}`);
+  console.log(`   maxFloorBandingMaxD2       : ${summary.maxFloorBandingMaxD2.toFixed(4)}`);
+  console.log(`   maxFloorSeamEdge           : ${summary.maxFloorSeamEdge.toFixed(2)}`);
+  console.log(`   maxMotionMadPerFrame       : ${summary.maxMotionMadPerFrame.toFixed(4)}`);
+  console.log(`   unmarkedMotionSpikes       : ${summary.unmarkedMotionSpikes}`);
+  console.log(`   advisoryVlm                : ${advisoryVlm.status}`);
+  console.log(`   codeHash                   : ${provenance.sourceTreeSha256.slice(0, 12)} (git=${provenance.gitHead.slice(0, 7)})`);
+  console.log(`   reportFile                 : ${reportOut}`);
 
   if (violations.length > 0) {
     console.error(`\n❌ [Step 0 Critic] FAILED with ${violations.length} violation(s) across ${byGate.size} gate(s):`);

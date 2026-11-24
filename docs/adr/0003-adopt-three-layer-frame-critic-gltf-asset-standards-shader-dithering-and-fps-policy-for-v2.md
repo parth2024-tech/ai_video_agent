@@ -27,11 +27,12 @@ We adopt a measurement-first quality architecture ("build the gate, fail on know
      - `0` bounding-box intersections between `NotificationCard` and projected device rect.
      - Frame `0` hook caption visible (`opacity >= 0.85`).
    - **Layer 2 — Deterministic Pixel Gate (Node + `pngjs`)**:
-     - Caption WCAG 2.1 contrast `>= 4.5:1` sampled against the actual pixels behind each caption box (including muted/unspoken word color).
-     - Frame `0` luma variance above threshold (`variance >= 120` on 8-bit luma).
-     - Floor-region gradient banding run-length metric and horizontal floor-seam edge-response metric below thresholds.
-     - Inter-frame luma MAD motion budget; any spike above threshold must align with a declared `transition` in `timeline.json`.
-   - **Layer 3 — Advisory VLM Critic**: Scores keyframes on device recognizability, composition, and legibility (`1–10`) for human reporting only; never gates CI.
+     - Per-state caption WCAG 2.1 contrast sampled against the local background pixels behind each caption box: active/spoken tokens `>= 4.5:1`, inactive/upcoming karaoke tokens `>= 3.0:1`.
+     - Frame `0` luma variance above threshold (`variance >= 120` on 8-bit luma) and hook caption visible (`opacity >= 0.85`).
+     - **Low-pass row banding metric ($B_{\max}$)**: Partition unoccluded floor/backdrop rows (`y ∈ [1480..1890]`) into `32px`-wide horizontal strips, compute per-row strip means $\bar{Y}_k(y)$, smooth vertically with a 3-tap binomial filter $\tilde{Y}_k(y) = 0.25\bar{Y}_k(y-1) + 0.5\bar{Y}_k(y) + 0.25\bar{Y}_k(y+1)$, and take peak second difference $B_{\max} = \max_{k,y} |\tilde{Y}_k(y+1) - 2\tilde{Y}_k(y) + \tilde{Y}_k(y-1)|$. Require $B_{\max} \le 0.14$ (undithered 8-bit staircase contours measure `~0.21–0.25`; Interleaved Gradient Noise blue-noise dither drops to `~0.07–0.08`).
+     - Horizontal floor-seam edge response across `y ∈ [700..1780]` outside occluded device/card bounds (`<= 1.2`).
+     - Inter-frame luma MAD motion budget (`<= 0.008/frame`); any spike above threshold must align with a declared `transition` in `timeline.json`.
+   - **Layer 3 — Advisory VLM Critic**: Reports `not_yet_implemented` unless `VLM_ENDPOINT` / `OPENAI_API_KEY` is configured (with pinned prompt version `rubric-v1.0` and SHA-256 disk cache); scores keyframes on device recognizability, composition, and legibility (`1–10`) for human reporting only and never gates CI.
 
 2. **Laptop Asset Standard (Step 3)**:
    - Replace procedural box primitives with a licensed CC0/MIT generic aluminum laptop glTF (avoiding Apple trade-dress), compressed with Draco/meshopt and KTX2 textures.

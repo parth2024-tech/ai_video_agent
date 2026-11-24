@@ -95,6 +95,7 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
       return (
         <span
           key={`${keyPrefix}-w-${idx}`}
+          data-word-state={isCurrent || isSpoken ? "active" : "inactive"}
           style={{
             color: isCurrent
               ? beat.accent_color

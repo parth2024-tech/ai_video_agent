@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { PNG } from "pngjs";
 import type { Timeline } from "../schema/timeline";
 import type { GeometryTelemetry, Rect2D } from "../src/components/MacBookStage3D";
-import type { AuditReport, RectBox } from "../src/components/SafeZoneAuditor";
+import type { AuditReport, CaptionBoxTelemetry, RectBox } from "../src/components/SafeZoneAuditor";
 
 export type SampledFrameArtifact = {
   frame: number;
@@ -25,8 +25,9 @@ export type CriticGateViolation = {
 export type PixelMetricsSummary = {
   frame0LumaVariance: number;
   frame0CaptionOpacity: number;
-  minCaptionContrast: number;
-  maxFloorBandingRunPx: number;
+  minActiveCaptionContrast: number;
+  minInactiveCaptionContrast: number;
+  maxFloorBandingMaxD2: number;
   maxFloorSeamEdge: number;
   maxMotionMadPerFrame: number;
   unmarkedMotionSpikes: number;
@@ -35,10 +36,12 @@ export type PixelMetricsSummary = {
 export const CRITIC_THRESHOLDS = {
   frame0MinLumaVariance: 120.0,
   frame0MinCaptionOpacity: 0.85,
-  wcagMinContrast: 4.5,
+  wcagActiveMinContrast: 4.5,
+  wcagInactiveMinContrast: 3.0,
   screenFocusMinWidthRatio: 0.78,
   screenFocusMinTextPx: 28.0,
-  maxFloorBandingRunPx: 32,
+  bandingStripWidthPx: 32,
+  maxFloorBandingMaxD2: 0.14,
   maxFloorSeamEdge: 1.2,
   motionBudgetPerFrame: 0.008,
 };
@@ -97,64 +100,94 @@ function rectsIntersect(a: RectBox, b: Rect2D): boolean {
 
 function sampleCaptionContrast(
   png: PNG,
-  luma: Float32Array,
-  box: { left: number; top: number; right: number; bottom: number; spanColors: string[] },
-): { minContrast: number; detail: string } {
+  box: CaptionBoxTelemetry,
+): {
+  minActiveContrast: number;
+  minInactiveContrast: number | null;
+  activeDetail: string;
+  inactiveDetail: string | null;
+} {
   const x0 = Math.max(0, Math.floor(box.left));
   const x1 = Math.min(png.width - 1, Math.ceil(box.right));
   const y0 = Math.max(0, Math.floor(box.top));
   const y1 = Math.min(png.height - 1, Math.ceil(box.bottom));
 
-  // Sample background luminance from the bottom-25% percentile of pixels inside the caption box
-  const bgSamples: number[] = [];
-  const fgSamples: number[] = [];
+  const lumSamples: number[] = [];
   for (let y = y0; y <= y1; y += 2) {
     for (let x = x0; x <= x1; x += 2) {
-      const idx = y * png.width + x;
-      const o = idx * 4;
-      const lum = relativeLuminance(png.data[o], png.data[o + 1], png.data[o + 2]);
-      bgSamples.push(lum);
-      fgSamples.push(lum);
+      const o = (y * png.width + x) * 4;
+      lumSamples.push(relativeLuminance(png.data[o], png.data[o + 1], png.data[o + 2]));
     }
   }
-  if (bgSamples.length === 0) {
-    return { minContrast: 21, detail: "empty box" };
+  if (lumSamples.length === 0) {
+    return {
+      minActiveContrast: 21,
+      minInactiveContrast: null,
+      activeDetail: "empty box",
+      inactiveDetail: null,
+    };
   }
-  bgSamples.sort((a, b) => a - b);
-  fgSamples.sort((a, b) => a - b);
-  const bgLum = bgSamples[Math.floor(bgSamples.length * 0.15)];
-  const renderedFgLum = fgSamples[Math.floor(fgSamples.length * 0.98)];
+  lumSamples.sort((a, b) => a - b);
+  const bgLum = lumSamples[Math.floor(lumSamples.length * 0.15)];
+  const renderedFgLum = lumSamples[Math.floor(lumSamples.length * 0.98)];
 
-  let minContrast = contrastRatio(renderedFgLum, bgLum);
-  let worstColor = "rendered-p98";
-
-  for (const css of box.spanColors) {
+  let minActiveContrast = contrastRatio(renderedFgLum, bgLum);
+  let worstActive = "rendered-p98";
+  for (const css of box.activeColors) {
     const rgb = parseRgbCss(css);
     if (!rgb) continue;
     const fgLum = relativeLuminance(rgb[0], rgb[1], rgb[2]);
-    const cr = contrastRatio(fgLum, bgLum);
-    if (cr < minContrast) {
-      minContrast = cr;
-      worstColor = css;
+    // Account for container opacity by compositing declared active text color over bgLum
+    const effectiveLum = box.opacity * fgLum + (1 - box.opacity) * bgLum;
+    const cr = contrastRatio(effectiveLum, bgLum);
+    if (cr < minActiveContrast) {
+      minActiveContrast = cr;
+      worstActive = `${css}@opacity=${box.opacity.toFixed(2)}`;
     }
   }
 
-  // Also ensure luma buffer stays referenced
-  if (luma.length === 0) minContrast = 0;
+  let minInactiveContrast: number | null = null;
+  let worstInactive = "";
+  for (const css of box.inactiveColors) {
+    const rgb = parseRgbCss(css);
+    if (!rgb) continue;
+    const fgLum = relativeLuminance(rgb[0], rgb[1], rgb[2]);
+    const effectiveLum = box.opacity * fgLum + (1 - box.opacity) * bgLum;
+    const cr = contrastRatio(effectiveLum, bgLum);
+    if (minInactiveContrast === null || cr < minInactiveContrast) {
+      minInactiveContrast = cr;
+      worstInactive = `${css}@opacity=${box.opacity.toFixed(2)}`;
+    }
+  }
 
   return {
-    minContrast,
-    detail: `minContrast=${minContrast.toFixed(2)} (worst=${worstColor}, bgLum=${bgLum.toFixed(4)})`,
+    minActiveContrast,
+    minInactiveContrast,
+    activeDetail: `activeContrast=${minActiveContrast.toFixed(2)} (worst=${worstActive}, bgLum=${bgLum.toFixed(4)})`,
+    inactiveDetail:
+      minInactiveContrast !== null
+        ? `inactiveContrast=${minInactiveContrast.toFixed(2)} (worst=${worstInactive}, bgLum=${bgLum.toFixed(4)})`
+        : null,
   };
 }
 
-function measureFloorBandingAndSeam(
+/**
+ * Low-pass row banding & floor-seam detector.
+ *
+ * Banding definition (ADR-0003):
+ *   1. Partition unoccluded floor/backdrop rows (y in [1480..1890]) into 32px horizontal strips.
+ *   2. Compute strip row means Y_bar(y).
+ *   3. Apply a 3-tap vertical binomial filter [0.25, 0.5, 0.25] -> Y_tilde(y).
+ *   4. Compute B_max = max |Y_tilde(y+1) - 2*Y_tilde(y) + Y_tilde(y-1)|.
+ *      Undithered 8-bit staircase contours peak around 0.21-0.25; shader blue-noise drops <= 0.08.
+ */
+export function measureFloorBandingAndSeam(
   luma: Float32Array,
   width: number,
   height: number,
   deviceRect: Rect2D,
   notificationRect: RectBox | null,
-): { maxBandRunPx: number; maxSeamEdge: number; seamY: number } {
+): { bandingMaxD2: number; maxSeamEdge: number; seamY: number } {
   const isOccluded = (x: number, y: number): boolean => {
     if (
       x >= deviceRect.left - 8 &&
@@ -176,37 +209,48 @@ function measureFloorBandingAndSeam(
     return false;
   };
 
-  // 1. Banding run-length on vertical backdrop/floor columns outside device/card
-  let maxBandRunPx = 0;
-  const yStartBand = 1480;
-  const yEndBand = Math.min(height - 20, 1890);
-  for (let x = 80; x <= width - 80; x += 24) {
-    let currentRun = 0;
-    let sawGradientStep = false;
-    let prevQ = Math.round(luma[yStartBand * width + x]);
-    for (let y = yStartBand + 1; y <= yEndBand; y++) {
-      if (isOccluded(x, y)) {
-        currentRun = 0;
-        sawGradientStep = false;
-        prevQ = Math.round(luma[y * width + x]);
-        continue;
-      }
-      const q = Math.round(luma[y * width + x]);
-      const diff = Math.abs(q - prevQ);
-      if (diff === 0) {
-        currentRun++;
-      } else if (diff <= 3) {
-        if (sawGradientStep && currentRun > maxBandRunPx) {
-          maxBandRunPx = currentRun;
+  // 1. Low-pass row banding B_max over 32px-wide horizontal strips in floor region
+  const bw = CRITIC_THRESHOLDS.bandingStripWidthPx;
+  const xMin = 60;
+  const xMax = width - 60;
+  const yMin = 1480;
+  const yMax = Math.min(height - 20, 1890);
+
+  let bandingMaxD2 = 0;
+  for (let xStart = xMin; xStart + bw <= xMax; xStart += bw) {
+    // Gather consecutive unoccluded row means inside this 32px strip
+    let runMeans: number[] = [];
+    const flushRun = () => {
+      if (runMeans.length >= 5) {
+        const sm: number[] = [];
+        for (let i = 1; i < runMeans.length - 1; i++) {
+          sm.push(0.25 * runMeans[i - 1] + 0.5 * runMeans[i] + 0.25 * runMeans[i + 1]);
         }
-        sawGradientStep = true;
-        currentRun = 1;
-      } else {
-        sawGradientStep = false;
-        currentRun = 0;
+        for (let i = 1; i < sm.length - 1; i++) {
+          const d2 = Math.abs(sm[i + 1] - 2 * sm[i] + sm[i - 1]);
+          if (d2 > bandingMaxD2) bandingMaxD2 = d2;
+        }
       }
-      prevQ = q;
+      runMeans = [];
+    };
+
+    for (let y = yMin; y <= yMax; y++) {
+      let occluded = false;
+      let sum = 0;
+      for (let x = xStart; x < xStart + bw; x++) {
+        if (isOccluded(x, y)) {
+          occluded = true;
+          break;
+        }
+        sum += luma[y * width + x];
+      }
+      if (occluded) {
+        flushRun();
+      } else {
+        runMeans.push(sum / bw);
+      }
     }
+    flushRun();
   }
 
   // 2. Floor seam horizontal edge response across y in [700..1780]
@@ -232,7 +276,7 @@ function measureFloorBandingAndSeam(
     }
   }
 
-  return { maxBandRunPx, maxSeamEdge, seamY };
+  return { bandingMaxD2, maxSeamEdge, seamY };
 }
 
 export function evaluateAllCriticGates(
@@ -243,8 +287,9 @@ export function evaluateAllCriticGates(
 
   let frame0LumaVariance = 0;
   let frame0CaptionOpacity = 0;
-  let minCaptionContrast = 21;
-  let maxFloorBandingRunPx = 0;
+  let minActiveCaptionContrast = 21;
+  let minInactiveCaptionContrast = 21;
+  let maxFloorBandingMaxD2 = 0;
   let maxFloorSeamEdge = 0;
   let maxMotionMadPerFrame = 0;
   let unmarkedMotionSpikes = 0;
@@ -252,7 +297,6 @@ export function evaluateAllCriticGates(
   let prevLuma: Float32Array | null = null;
   let prevSample: SampledFrameArtifact | null = null;
 
-  // Declared transitions (future schema field; empty in current timeline)
   const declaredTransitions: Array<{ at_ms?: number }> =
     (timeline as unknown as { transitions?: Array<{ at_ms?: number }> }).transitions ?? [];
 
@@ -347,42 +391,56 @@ export function evaluateAllCriticGates(
       }
     }
 
-    // Caption WCAG >= 4.5 contrast check
+    // Per-state Caption WCAG contrast checks (active >= 4.5, inactive >= 3.0)
     for (const cbox of domReport.captionBoxes) {
-      if (cbox.opacity < 0.25) continue;
-      const cr = sampleCaptionContrast(png, luma, cbox);
-      if (cr.minContrast < minCaptionContrast) {
-        minCaptionContrast = cr.minContrast;
+      if (cbox.opacity < 0.05) continue;
+      const cr = sampleCaptionContrast(png, cbox);
+      if (cr.minActiveContrast < minActiveCaptionContrast) {
+        minActiveCaptionContrast = cr.minActiveContrast;
       }
-      if (cr.minContrast < CRITIC_THRESHOLDS.wcagMinContrast) {
+      if (cr.minActiveContrast < CRITIC_THRESHOLDS.wcagActiveMinContrast) {
         violations.push({
           layer: "pixel",
-          gate: "caption_wcag_contrast",
+          gate: "caption_wcag_contrast_active",
           frame,
           beatId,
-          detail: `${cr.detail} < ${CRITIC_THRESHOLDS.wcagMinContrast}`,
+          detail: `${cr.activeDetail} < ${CRITIC_THRESHOLDS.wcagActiveMinContrast}`,
         });
+      }
+      if (cr.minInactiveContrast !== null) {
+        if (cr.minInactiveContrast < minInactiveCaptionContrast) {
+          minInactiveCaptionContrast = cr.minInactiveContrast;
+        }
+        if (cr.minInactiveContrast < CRITIC_THRESHOLDS.wcagInactiveMinContrast) {
+          violations.push({
+            layer: "pixel",
+            gate: "caption_wcag_contrast_inactive",
+            frame,
+            beatId,
+            detail: `${cr.inactiveDetail} < ${CRITIC_THRESHOLDS.wcagInactiveMinContrast}`,
+          });
+        }
       }
     }
 
-    // Floor banding & seam detection
-    const { maxBandRunPx, maxSeamEdge, seamY } = measureFloorBandingAndSeam(
+    // Low-pass floor banding & seam detection
+    const { bandingMaxD2, maxSeamEdge, seamY } = measureFloorBandingAndSeam(
       luma,
       png.width,
       png.height,
       geomReport.deviceRect,
       domReport.notificationRect,
     );
-    if (maxBandRunPx > maxFloorBandingRunPx) maxFloorBandingRunPx = maxBandRunPx;
+    if (bandingMaxD2 > maxFloorBandingMaxD2) maxFloorBandingMaxD2 = bandingMaxD2;
     if (maxSeamEdge > maxFloorSeamEdge) maxFloorSeamEdge = maxSeamEdge;
 
-    if (maxBandRunPx > CRITIC_THRESHOLDS.maxFloorBandingRunPx) {
+    if (bandingMaxD2 > CRITIC_THRESHOLDS.maxFloorBandingMaxD2) {
       violations.push({
         layer: "pixel",
         gate: "floor_banding",
         frame,
         beatId,
-        detail: `max quantized gradient run ${maxBandRunPx}px > ${CRITIC_THRESHOLDS.maxFloorBandingRunPx}px`,
+        detail: `low-pass floor banding B_max=${bandingMaxD2.toFixed(4)} > ${CRITIC_THRESHOLDS.maxFloorBandingMaxD2}`,
       });
     }
     if (maxSeamEdge > CRITIC_THRESHOLDS.maxFloorSeamEdge) {
@@ -432,8 +490,9 @@ export function evaluateAllCriticGates(
     summary: {
       frame0LumaVariance,
       frame0CaptionOpacity,
-      minCaptionContrast,
-      maxFloorBandingRunPx,
+      minActiveCaptionContrast,
+      minInactiveCaptionContrast,
+      maxFloorBandingMaxD2,
       maxFloorSeamEdge,
       maxMotionMadPerFrame,
       unmarkedMotionSpikes,

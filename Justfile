@@ -30,10 +30,10 @@ bench:
 schema-diff:
     atlas schema diff
 
-# Run v2 Phase 2 unit tests
+# Run v2 Phase 2 + Step 0 critic unit tests
 test-v2:
     v2/.venv/bin/python -m unittest v2/tests/test_phase2.py -v
-    cd v2 && npm run typecheck
+    cd v2 && npm test && npm run typecheck
 
 # Run full autonomous v2 video pipeline
 render-v2 topic="rclone" out="v2/out/rclone_v2.mp4":

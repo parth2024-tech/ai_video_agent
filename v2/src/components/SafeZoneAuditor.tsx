@@ -26,7 +26,8 @@ export type RectBox = {
 export type CaptionBoxTelemetry = RectBox & {
   text: string;
   opacity: number;
-  spanColors: string[];
+  activeColors: string[];
+  inactiveColors: string[];
 };
 
 export type AuditReport = {
@@ -110,10 +111,15 @@ export const SafeZoneAuditor: React.FC<SafeZoneAuditorProps> = ({
       const rect = el.getBoundingClientRect();
       const style = window.getComputedStyle(el);
       const opacity = parseFloat(style.opacity || "1");
-      const colorSet = new Set<string>();
+      const activeColorSet = new Set<string>();
+      const inactiveColorSet = new Set<string>();
       for (const span of Array.from(el.querySelectorAll<HTMLElement>("h1 span"))) {
-        if ((span.textContent || "").trim().length > 0) {
-          colorSet.add(window.getComputedStyle(span).color);
+        if ((span.textContent || "").trim().length === 0) continue;
+        const color = window.getComputedStyle(span).color;
+        if (span.getAttribute("data-word-state") === "inactive") {
+          inactiveColorSet.add(color);
+        } else if (span.getAttribute("data-word-state") === "active") {
+          activeColorSet.add(color);
         }
       }
       return {
@@ -123,7 +129,8 @@ export const SafeZoneAuditor: React.FC<SafeZoneAuditorProps> = ({
         bottom: (rect.bottom - rootRect.top) / scale,
         text: (el.innerText || "").trim(),
         opacity: Number.isFinite(opacity) ? opacity : 1,
-        spanColors: Array.from(colorSet),
+        activeColors: Array.from(activeColorSet),
+        inactiveColors: Array.from(inactiveColorSet),
       };
     });
 
