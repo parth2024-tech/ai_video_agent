@@ -28,11 +28,15 @@
     "zod": "^3.24.2"
   },
   "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
     "@types/pixelmatch": "^5.2.6",
     "@types/pngjs": "^6.0.5",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
     "@types/three": "^0.176.0",
+    "draco3dgltf": "^1.5.9",
     "json-schema-to-typescript": "^16.0.0",
     "pixelmatch": "^8.0.0",
     "pngjs": "^7.0.0",
