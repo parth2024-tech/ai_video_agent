@@ -1,0 +1,94 @@
+{
+  "version": "2.0",
+  "topic": "Rclone Cloud Sync Engine",
+  "fps": 60,
+  "width": 1080,
+  "height": 1920,
+  "duration_ms": 5000,
+  "safe_zone": {
+    "top": 180,
+    "bottom": 1480,
+    "left": 48,
+    "right": 920
+  },
+  "beats": [
+    {
+      "id": 1,
+      "start_ms": 0,
+      "end_ms": 2500,
+      "camera_mode": "HERO_ISOMETRIC",
+      "accent_color": "#00F0FF",
+      "headline": "Stop paying for cloud sync. Rclone is pure CLI power.",
+      "highlight_phrase": "pure CLI power",
+      "screen": {
+        "window_title": "Terminal — zsh (rclone v1.69)",
+        "mode": "terminal_remotes",
+        "command": "rclone config show",
+        "subtitle": "40+ cloud backends unified in one binary",
+        "metric_label": "REMOTES READY",
+        "metric_value": "42 Providers",
+        "progress_pct": 100,
+        "lines": [
+          { "label": "gdrive:", "detail": "Google Drive Enterprise (10 TB)", "tone": "amber" },
+          { "label": "s3:", "detail": "Amazon S3 Direct Multi-Part", "tone": "cyan" },
+          { "label": "crypt:", "detail": "AES-256 Zero-Knowledge Vault", "tone": "rose" },
+          { "label": "b2:", "detail": "Backblaze B2 Immutable Archive", "tone": "emerald" }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "start_ms": 2500,
+      "end_ms": 5000,
+      "camera_mode": "SCREEN_FOCUS",
+      "accent_color": "#10B981",
+      "headline": "Stream terabytes cloud-to-cloud with zero local disk.",
+      "highlight_phrase": "zero local disk",
+      "notification": {
+        "title": "Direct Transfer Complete",
+        "body": "48.2 GB synced at 846.5 MB/s (MD5 OK)"
+      },
+      "screen": {
+        "window_title": "rclone sync gdrive:data s3:backup",
+        "mode": "cloud_transfer",
+        "command": "rclone sync gdrive:data s3:backup --transfers 32",
+        "subtitle": "Direct server-side stream • 0 KB local SSD used",
+        "metric_label": "THROUGHPUT",
+        "metric_value": "846.5 MB/s",
+        "progress_pct": 94,
+        "lines": [
+          { "label": "SOURCE", "detail": "gdrive:production-assets (48.2 GB)", "tone": "amber" },
+          { "label": "TARGET", "detail": "s3:dr-cold-mirror (us-east-1)", "tone": "cyan" },
+          { "label": "VERIFY", "detail": "1,420 / 1,420 MD5 Hashes Matched", "tone": "emerald" },
+          { "label": "DISK I/O", "detail": "0.0 MB local buffer footprint", "tone": "slate" }
+        ]
+      }
+    }
+  ],
+  "words": [
+    { "word": "Stop", "start_ms": 80, "end_ms": 300, "beat_id": 1, "emphasis": false },
+    { "word": "paying", "start_ms": 300, "end_ms": 580, "beat_id": 1, "emphasis": false },
+    { "word": "for", "start_ms": 580, "end_ms": 720, "beat_id": 1, "emphasis": false },
+    { "word": "cloud", "start_ms": 720, "end_ms": 1000, "beat_id": 1, "emphasis": false },
+    { "word": "sync.", "start_ms": 1000, "end_ms": 1320, "beat_id": 1, "emphasis": false },
+    { "word": "Rclone", "start_ms": 1380, "end_ms": 1680, "beat_id": 1, "emphasis": true },
+    { "word": "is", "start_ms": 1680, "end_ms": 1820, "beat_id": 1, "emphasis": false },
+    { "word": "pure", "start_ms": 1820, "end_ms": 2040, "beat_id": 1, "emphasis": true },
+    { "word": "CLI", "start_ms": 2040, "end_ms": 2250, "beat_id": 1, "emphasis": true },
+    { "word": "power.", "start_ms": 2250, "end_ms": 2480, "beat_id": 1, "emphasis": true },
+
+    { "word": "Stream", "start_ms": 2560, "end_ms": 2840, "beat_id": 2, "emphasis": false },
+    { "word": "terabytes", "start_ms": 2840, "end_ms": 3240, "beat_id": 2, "emphasis": true },
+    { "word": "cloud-to-cloud", "start_ms": 3240, "end_ms": 3740, "beat_id": 2, "emphasis": false },
+    { "word": "with", "start_ms": 3740, "end_ms": 3920, "beat_id": 2, "emphasis": false },
+    { "word": "zero", "start_ms": 3920, "end_ms": 4240, "beat_id": 2, "emphasis": true },
+    { "word": "local", "start_ms": 4240, "end_ms": 4560, "beat_id": 2, "emphasis": true },
+    { "word": "disk.", "start_ms": 4560, "end_ms": 4920, "beat_id": 2, "emphasis": true }
+  ],
+  "sfx_events": [
+    { "type": "keystroke", "at_ms": 180, "gain_db": -14 },
+    { "type": "ui_pop", "at_ms": 1820, "gain_db": -8 },
+    { "type": "whoosh_in", "at_ms": 2500, "gain_db": -10 },
+    { "type": "notify_chime", "at_ms": 3920, "gain_db": -9 }
+  ]
+}

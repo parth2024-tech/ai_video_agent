@@ -6,3 +6,7 @@ artifacts/*.vtt
 artifacts/concat.txt
 __pycache__/
 *.pyc
+v2/node_modules/
+v2/out/
+v2/.remotion/
+v2/dist/

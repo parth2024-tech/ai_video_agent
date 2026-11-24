@@ -1,0 +1,171 @@
+import React from "react";
+import { interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import type { Beat, WordTiming } from "../../schema/timeline";
+
+type KineticCaptionsProps = {
+  beat: Beat;
+  words: WordTiming[];
+};
+
+/**
+ * Word-exact kinetic typography inside the Instagram safe zone.
+ * Uses real DOM/HarfBuzz shaping and spring physics driven by timeline.json word timestamps.
+ */
+export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
+  beat,
+  words,
+}) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const currentMs = (frame / fps) * 1000;
+
+  const beatStartFrame = Math.round((beat.start_ms / 1000) * fps);
+  const localFrame = Math.max(0, frame - beatStartFrame);
+
+  const entranceSpring = spring({
+    frame: localFrame,
+    fps,
+    config: { damping: 18, stiffness: 180 },
+  });
+
+  const translateY = interpolate(entranceSpring, [0, 1], [18, 0]);
+  const opacity = interpolate(entranceSpring, [0, 1], [0, 1]);
+
+  // Split headline around highlight_phrase so we can wrap the highlight in a Figma selection box
+  const phrase = beat.highlight_phrase;
+  const phraseIdx = beat.headline.toLowerCase().indexOf(phrase.toLowerCase());
+  const beforeText =
+    phraseIdx >= 0 ? beat.headline.slice(0, phraseIdx) : beat.headline;
+  const matchedPhrase =
+    phraseIdx >= 0
+      ? beat.headline.slice(phraseIdx, phraseIdx + phrase.length)
+      : "";
+  const afterText =
+    phraseIdx >= 0 ? beat.headline.slice(phraseIdx + phrase.length) : "";
+
+  const beatWords = words.filter((w) => w.beat_id === beat.id);
+
+  // Trigger Figma box spring when the first emphasis word (or midpoint) starts
+  const firstHighlightWord = beatWords.find((w) =>
+    matchedPhrase.toLowerCase().includes(w.word.replace(/[.,!?]/g, "").toLowerCase()),
+  );
+  const boxTriggerFrame = firstHighlightWord
+    ? Math.round((firstHighlightWord.start_ms / 1000) * fps)
+    : beatStartFrame + Math.round(fps * 0.4);
+
+  const boxSpring = spring({
+    frame: Math.max(0, frame - boxTriggerFrame),
+    fps,
+    config: { damping: 14, stiffness: 210 },
+  });
+
+  const boxScale = interpolate(boxSpring, [0, 1], [0.92, 1]);
+  const underlineWidthPct = interpolate(boxSpring, [0, 1], [0, 100]);
+
+  const renderTokenizedSegment = (segment: string, keyPrefix: string) => {
+    if (!segment) return null;
+    const tokens = segment.split(/(\s+)/);
+    return tokens.map((token, idx) => {
+      if (/^\s+$/.test(token)) {
+        return <span key={`${keyPrefix}-sp-${idx}`}>{token}</span>;
+      }
+      const cleanToken = token.replace(/[.,!?;:]/g, "").toLowerCase();
+      const timing = beatWords.find(
+        (w) => w.word.replace(/[.,!?;:]/g, "").toLowerCase() === cleanToken,
+      );
+      const isSpoken = timing ? currentMs >= timing.start_ms : true;
+      const isCurrent =
+        timing ? currentMs >= timing.start_ms && currentMs <= timing.end_ms : false;
+
+      return (
+        <span
+          key={`${keyPrefix}-w-${idx}`}
+          style={{
+            color: isCurrent
+              ? beat.accent_color
+              : isSpoken
+                ? "#F8FAFC"
+                : "#64748B",
+            display: "inline-block",
+            transform: isCurrent ? "translateY(-2px)" : "translateY(0px)",
+          }}
+        >
+          {token}
+        </span>
+      );
+    });
+  };
+
+  return (
+    <div
+      data-safe-zone-check="true"
+      className="w-full"
+      style={{
+        opacity,
+        transform: `translateY(${translateY}px)`,
+      }}
+    >
+      {/* Subtle beat kicker pill */}
+      <div className="mb-3 flex items-center gap-2.5">
+        <span
+          className="inline-block h-2.5 w-2.5 rounded-sm"
+          style={{ backgroundColor: beat.accent_color }}
+        />
+        <span className="font-mono text-[18px] font-semibold tracking-wider text-slate-400 uppercase">
+          Beat 0{beat.id} · {beat.camera_mode.replace("_", " ")}
+        </span>
+      </div>
+
+      {/* Headline with HarfBuzz shaping + Figma selection box */}
+      <h1
+        data-overflow-check="true"
+        className="text-[48px] leading-[1.18] font-extrabold tracking-tight text-slate-50"
+      >
+        {renderTokenizedSegment(beforeText, "pre")}
+        {matchedPhrase && (
+          <span
+            className="relative ml-0.5 inline-block px-2.5 py-0.5"
+            style={{
+              transform: `scale(${boxScale})`,
+              border: `2px solid ${beat.accent_color}`,
+              backgroundColor: `${beat.accent_color}18`,
+              borderRadius: "6px",
+            }}
+          >
+            {/* Figma Corner Handles */}
+            <span
+              className="absolute -top-1.5 -left-1.5 h-2.5 w-2.5 bg-white"
+              style={{ border: `2px solid ${beat.accent_color}` }}
+            />
+            <span
+              className="absolute -top-1.5 -right-1.5 h-2.5 w-2.5 bg-white"
+              style={{ border: `2px solid ${beat.accent_color}` }}
+            />
+            <span
+              className="absolute -bottom-1.5 -left-1.5 h-2.5 w-2.5 bg-white"
+              style={{ border: `2px solid ${beat.accent_color}` }}
+            />
+            <span
+              className="absolute -bottom-1.5 -right-1.5 h-2.5 w-2.5 bg-white"
+              style={{ border: `2px solid ${beat.accent_color}` }}
+            />
+
+            <span className="relative z-10 text-white">
+              {renderTokenizedSegment(matchedPhrase, "hl")}
+            </span>
+
+            {/* Spring-driven laser underline */}
+            <span
+              className="absolute bottom-0 left-0 h-[4px] rounded-full"
+              style={{
+                width: `${underlineWidthPct}%`,
+                backgroundColor: beat.accent_color,
+              }}
+            />
+          </span>
+        )}
+        {renderTokenizedSegment(afterText, "post")}
+      </h1>
+    </div>
+  );
+};

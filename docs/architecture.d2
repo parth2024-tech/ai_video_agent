@@ -1,0 +1,34 @@
+direction: right
+
+agents: Python Orchestrator (Phase 2) {
+  researcher: ResearcherAgent
+  scriptwriter: ScriptwriterAgent
+  audio: AudioDirector (Kokoro-82M + WhisperX)
+}
+
+contract: timeline.json {
+  shape: document
+}
+
+critic: Safe-Zone & Overflow Critic {
+  shape: diamond
+  tooltip: "Headless Chromium DOM check: scrollWidth<=clientWidth, x<=920, 180<=y<=1480"
+}
+
+renderer: Remotion GPU Scene Graph {
+  r3f: React Three Fiber 3D MacBook
+  ui: Tailwind + HarfBuzz Kinetic UI
+  master: ProRes rendered_master.mov
+}
+
+encoder: System FFmpeg NVENC {
+  nvenc: "h264_nvenc CQ 19 + spatial/temporal AQ"
+  color: "BT.709 setparams + 1% dither"
+  out: "final_reel.mp4 (1080x1920@60)"
+}
+
+agents.audio -> contract: "words[], beats[], sfx_events[]"
+contract -> critic: "validate layout at beat midpoints"
+critic -> agents.scriptwriter: "overflow/safe-zone violation"
+critic -> renderer: "validated timeline.json"
+renderer.master -> encoder.nvenc: "rendered_master.mov"
