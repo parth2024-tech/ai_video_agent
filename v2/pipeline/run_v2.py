@@ -52,9 +52,12 @@ def build_timeline_dict(
             "id": b.id,
             "start_ms": int(item.start_ms),
             "end_ms": int(item.end_ms),
+            "eyebrow": b.eyebrow,
+            "shot_type": b.shot_type,
             "camera_mode": b.camera_mode,
             "accent_color": b.accent_color,
-            "headline": b.headline,
+            "display_text": b.display_text,
+            "spoken_text": b.spoken_text,
             "highlight_phrase": b.highlight_phrase,
             "screen": b.screen.model_dump(exclude_none=True),
         }
@@ -109,7 +112,7 @@ def run_v2_pipeline(
     # Stage 2: TTS (content-addressed cache)
     tts_key = sha256_json(
         {
-            "beats": [{"id": b.id, "narration": b.narration} for b in plan.beats],
+            "beats": [{"id": b.id, "spoken_text": b.spoken_text} for b in plan.beats],
             "voice": voice,
             "speed": speed,
             "pause_ms": pause_ms,
@@ -177,11 +180,16 @@ def run_v2_pipeline(
     align_key = sha256_json(
         {
             "narration_sha": narration_sha,
-            "headlines": [
-                {"id": b.id, "headline": b.headline, "highlight": b.highlight_phrase}
+            "texts": [
+                {
+                    "id": b.id,
+                    "display_text": b.display_text,
+                    "spoken_text": b.spoken_text,
+                    "highlight": b.highlight_phrase,
+                }
                 for b in plan.beats
             ],
-            "aligner": "whisperx-wav2vec2-en-v1",
+            "aligner": "whisperx-wav2vec2-en-v2",
         }
     )
     if cache.has_files("align", align_key, ["words.json"]):

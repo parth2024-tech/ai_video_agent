@@ -59,6 +59,8 @@ class Beat(BaseModel):
     id: int = Field(..., ge=1)
     start_ms: int = Field(..., ge=0)
     end_ms: int = Field(..., ge=1)
+    eyebrow: str = Field(..., min_length=1, max_length=40)
+    shot_type: Literal["laptop_3d", "kinetic_hook", "flow_diagram"]
     camera_mode: Literal[
         "HERO_ISOMETRIC",
         "SCREEN_FOCUS",
@@ -66,7 +68,8 @@ class Beat(BaseModel):
         "WIDE_DESK",
     ]
     accent_color: str = Field(..., pattern=r"^#[0-9a-fA-F]{6}$")
-    headline: str = Field(..., min_length=1, max_length=140)
+    display_text: str = Field(..., min_length=1, max_length=140)
+    spoken_text: str = Field(..., min_length=1, max_length=240)
     highlight_phrase: str = Field(..., min_length=1)
     notification: Optional[Notification] = None
     screen: Screen

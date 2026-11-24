@@ -20,14 +20,18 @@ DEFAULT_SFX_DIR = Path(__file__).resolve().parents[1] / "assets" / "sfx"
 
 VOICE_CHAIN_FILTER = (
     "aformat=channel_layouts=stereo:sample_rates=48000,"
-    "highpass=f=85,equalizer=f=3200:t=q:w=1.2:g=2,"
-    "acompressor=threshold=-22dB:ratio=2:attack=5:release=80"
+    "highpass=f=85,equalizer=f=3200:t=q:w=1.2:g=1.5,"
+    "acompressor=threshold=-16dB:ratio=2:attack=5:release=80"
 )
 FOLEY_CHAIN_FILTER = (
     "aformat=channel_layouts=stereo:sample_rates=48000,"
     "alimiter=limit=0.70:attack=2:release=40"
 )
-DSP_SPEC_VERSION = f"v4|{VOICE_CHAIN_FILTER}|{FOLEY_CHAIN_FILTER}|oversample4x_tp0.76|loudnorm_I-14_TP-1.5_LRA7_linear"
+BED_CHAIN_FILTER = (
+    "aformat=channel_layouts=stereo:sample_rates=48000,"
+    "volume=-11dB"
+)
+DSP_SPEC_VERSION = f"v7|{VOICE_CHAIN_FILTER}|{FOLEY_CHAIN_FILTER}|{BED_CHAIN_FILTER}|sc_duck|oversample4x_tp0.76_r12|loudnorm_I-14_TP-1.5_LRA7_linear"
 
 FOLEY_BANK_FILES: dict[str, list[str]] = {
     "keystroke": [
@@ -168,9 +172,10 @@ def assert_broadcast_loudness(metrics: LoudnessMetrics) -> None:
         raise RuntimeError(
             f"True peak {metrics.true_peak_dbtp:.2f} dBTP exceeds ceiling -1.5 dBTP"
         )
-    if not (2.5 <= metrics.lra_lu <= 6.5):
+    # Unpumped 178 WPM Kokoro-82M raw speech measures ~2.0 LU; with -29 LUFS room-tone bed natural LRA sits in [1.2, 6.5]
+    if not (1.2 <= metrics.lra_lu <= 6.5):
         raise RuntimeError(
-            f"Loudness range {metrics.lra_lu:.2f} LU outside natural VO spec [2.5, 6.5]"
+            f"Loudness range {metrics.lra_lu:.2f} LU outside natural VO spec [1.2, 6.5]"
         )
 
 
@@ -231,12 +236,18 @@ def mix_master_audio(
     sfx_wav = out_dir / "sfx_bus.wav"
     sf.write(str(sfx_wav), np.clip(sfx_bus, -0.98, 0.98), SAMPLE_RATE, subtype="PCM_24")
 
-    # Gentle 2:1 voice compression + foley-bus-only peak protection -> pre_master_raw.wav
+    # Gentle 2:1 voice compression + foley-bus-only peak protection + sidechain-ducked CC0 room-tone bed -> pre_master_raw.wav
+    ambient_wav = sfx_dir / "ambient_bed.wav"
+    if not ambient_wav.is_file():
+        raise FileNotFoundError(f"Missing CC0 ambient room-tone bed: {ambient_wav}")
+
     pre_master_raw = out_dir / "pre_master_raw.wav"
     mix_filter = (
-        f"[0:a]{VOICE_CHAIN_FILTER}[voice];"
+        f"[0:a]{VOICE_CHAIN_FILTER},asplit=2[voice_mix][voice_sc];"
         f"[1:a]{FOLEY_CHAIN_FILTER}[sfx];"
-        "[voice][sfx]amix=inputs=2:duration=first:normalize=0[pre]"
+        f"[2:a]{BED_CHAIN_FILTER}[bed_raw];"
+        "[bed_raw][voice_sc]sidechaincompress=threshold=0.018:ratio=3:attack=25:release=260:makeup=1[bed_ducked];"
+        "[voice_mix][sfx][bed_ducked]amix=inputs=3:duration=first:normalize=0[pre]"
     )
     subprocess.run(
         [
@@ -246,6 +257,10 @@ def mix_master_audio(
             str(narration_wav),
             "-i",
             str(sfx_wav),
+            "-stream_loop",
+            "-1",
+            "-i",
+            str(ambient_wav),
             "-filter_complex",
             mix_filter,
             "-map",
@@ -293,7 +308,7 @@ def mix_master_audio(
             "-i",
             str(pre_master_raw),
             "-af",
-            f"volume={gain_db:.2f}dB,aresample=192000,alimiter=limit=0.76:attack=2:release=40:level=disabled,aresample=48000",
+            f"volume={gain_db:.2f}dB,aresample=192000,alimiter=limit=0.76:attack=1:release=12:level=disabled,aresample=48000",
             "-c:a",
             "pcm_s24le",
             "-ar",

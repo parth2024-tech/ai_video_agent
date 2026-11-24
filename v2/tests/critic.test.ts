@@ -34,9 +34,12 @@ function baseTimeline(extraTransitionMs?: number): Timeline {
         id: 1,
         start_ms: 0,
         end_ms: 1000,
+        eyebrow: "01 / TEST",
+        shot_type: "laptop_3d",
         camera_mode: "HERO_ISOMETRIC",
         accent_color: "#00F0FF",
-        headline: "Synthetic good headline.",
+        display_text: "Synthetic good headline.",
+        spoken_text: "Synthetic good headline.",
         highlight_phrase: "good",
         screen: {
           window_title: "Terminal",
@@ -49,9 +52,12 @@ function baseTimeline(extraTransitionMs?: number): Timeline {
         id: 2,
         start_ms: 1000,
         end_ms: 2000,
+        eyebrow: "02 / TEST",
+        shot_type: "laptop_3d",
         camera_mode: "SCREEN_FOCUS",
         accent_color: "#10B981",
-        headline: "Second beat focus.",
+        display_text: "Second beat focus.",
+        spoken_text: "Second beat focus.",
         highlight_phrase: "focus",
         screen: {
           window_title: "Terminal 2",
@@ -143,6 +149,7 @@ function makeGoodSample(
       frame: overrides.frame ?? 0,
       checkedOverflowNodes: 3,
       checkedSafeZoneNodes: 2,
+      checkedSiblingPairs: 3,
       captionBoxes: [
         {
           left: 48,
@@ -156,6 +163,7 @@ function makeGoodSample(
         },
       ],
       notificationRect: { left: 48, top: 1320, right: 920, bottom: 1450 },
+      stageRoiRect: null,
       violations: [],
     },
     geomReport: overrides.geomReport ?? {
@@ -189,6 +197,7 @@ describe("Step 0 Critic Synthetic Fixtures", () => {
         frame: 0,
         checkedOverflowNodes: 3,
         checkedSafeZoneNodes: 2,
+        checkedSiblingPairs: 3,
         captionBoxes: [
           {
             left: 48,
@@ -203,6 +212,7 @@ describe("Step 0 Critic Synthetic Fixtures", () => {
           },
         ],
         notificationRect: { left: 48, top: 1320, right: 920, bottom: 1450 },
+        stageRoiRect: null,
         violations: [],
       },
     });
@@ -258,6 +268,7 @@ describe("Step 0 Critic Synthetic Fixtures", () => {
         frame: 0,
         checkedOverflowNodes: 3,
         checkedSafeZoneNodes: 2,
+        checkedSiblingPairs: 3,
         captionBoxes: [
           {
             left: 48,
@@ -271,6 +282,7 @@ describe("Step 0 Critic Synthetic Fixtures", () => {
           },
         ],
         notificationRect: { left: 48, top: 1120, right: 920, bottom: 1260 },
+        stageRoiRect: null,
         violations: [],
       },
     });
@@ -286,6 +298,7 @@ describe("Step 0 Critic Synthetic Fixtures", () => {
         frame: 0,
         checkedOverflowNodes: 3,
         checkedSafeZoneNodes: 2,
+        checkedSiblingPairs: 3,
         captionBoxes: [
           {
             left: 48,
@@ -299,15 +312,18 @@ describe("Step 0 Critic Synthetic Fixtures", () => {
           },
         ],
         notificationRect: null,
+        stageRoiRect: null,
         violations: [
           { kind: "overflow", beatId: 1, frame: 0, text: "H1", detail: "scroll > client" },
           { kind: "safe_zone", beatId: 1, frame: 0, text: "Card", detail: "y > 1480" },
+          { kind: "sibling_overlap", beatId: 1, frame: 0, text: "notification-card[1,2]", detail: "overlap" },
         ],
       },
     });
     const { violations } = evaluateAllCriticGates([s], tl);
     assert.ok(violations.some((v) => v.gate === "overflow"));
     assert.ok(violations.some((v) => v.gate === "safe_zone"));
+    assert.ok(violations.some((v) => v.gate === "sibling_overlap"));
   });
 
   it("fails frame0_luma_variance and frame0_hook_missing on an empty solid Frame 0", () => {
@@ -319,6 +335,7 @@ describe("Step 0 Critic Synthetic Fixtures", () => {
         frame: 0,
         checkedOverflowNodes: 3,
         checkedSafeZoneNodes: 2,
+        checkedSiblingPairs: 3,
         captionBoxes: [
           {
             left: 48,
@@ -332,6 +349,7 @@ describe("Step 0 Critic Synthetic Fixtures", () => {
           },
         ],
         notificationRect: null,
+        stageRoiRect: null,
         violations: [],
       },
     });
@@ -349,6 +367,7 @@ describe("Step 0 Critic Synthetic Fixtures", () => {
         frame: 0,
         checkedOverflowNodes: 3,
         checkedSafeZoneNodes: 2,
+        checkedSiblingPairs: 3,
         captionBoxes: [
           {
             left: 48,
@@ -362,6 +381,7 @@ describe("Step 0 Critic Synthetic Fixtures", () => {
           },
         ],
         notificationRect: { left: 48, top: 1320, right: 920, bottom: 1450 },
+        stageRoiRect: null,
         violations: [],
       },
     });
@@ -419,8 +439,10 @@ describe("Step 0 Critic Synthetic Fixtures", () => {
         frame: 1,
         checkedOverflowNodes: 3,
         checkedSafeZoneNodes: 2,
+        checkedSiblingPairs: 0,
         captionBoxes: [],
         notificationRect: null,
+        stageRoiRect: null,
         violations: [],
       },
     });

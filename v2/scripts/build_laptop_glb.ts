@@ -135,18 +135,24 @@ async function main() {
   const rootNode = doc.createNode("LaptopRoot");
   scene.addChild(rootNode);
 
-  // PBR Materials (generic brushed Space-Slate aluminum, no trade dress)
+  // PBR Materials (anodized Space-Black aluminum + chamfered silver trim, no trade dress)
   const aluminumMat = doc
     .createMaterial("AluminumChassis")
-    .setBaseColorFactor([0.23, 0.27, 0.34, 1.0])
-    .setMetallicFactor(0.88)
-    .setRoughnessFactor(0.24);
+    .setBaseColorFactor([0.13, 0.15, 0.20, 1.0])
+    .setMetallicFactor(0.92)
+    .setRoughnessFactor(0.20);
+
+  const chamferTrimMat = doc
+    .createMaterial("ChamferTrim")
+    .setBaseColorFactor([0.36, 0.41, 0.50, 1.0])
+    .setMetallicFactor(0.95)
+    .setRoughnessFactor(0.16);
 
   const darkAnodizedMat = doc
     .createMaterial("DarkAnodized")
-    .setBaseColorFactor([0.04, 0.05, 0.08, 1.0])
+    .setBaseColorFactor([0.025, 0.03, 0.045, 1.0])
     .setMetallicFactor(0.45)
-    .setRoughnessFactor(0.58);
+    .setRoughnessFactor(0.62);
 
   const trackpadGlassMat = doc
     .createMaterial("TrackpadGlass")
@@ -187,10 +193,10 @@ async function main() {
     position: [0, 0.056, 1.54],
   });
 
-  // 4. Precision Hinge Barrel
+  // 4. Precision Metallic Hinge Barrel
   const hingeGeo = new THREE.CylinderGeometry(0.042, 0.042, 2.74, 24);
   hingeGeo.rotateZ(Math.PI / 2);
-  addMeshToGltf(doc, rootNode, "HingeBarrel", hingeGeo, darkAnodizedMat, {
+  addMeshToGltf(doc, rootNode, "HingeBarrel", hingeGeo, chamferTrimMat, {
     position: [0, 0.068, -0.25],
   });
 

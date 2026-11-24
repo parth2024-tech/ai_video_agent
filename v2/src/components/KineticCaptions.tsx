@@ -5,6 +5,7 @@ import type { Beat, WordTiming } from "../../schema/timeline";
 type KineticCaptionsProps = {
   beat: Beat;
   words: WordTiming[];
+  showDebugCamera?: boolean;
 };
 
 /**
@@ -14,6 +15,7 @@ type KineticCaptionsProps = {
 export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
   beat,
   words,
+  showDebugCamera = false,
 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -28,20 +30,20 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
     config: { damping: 18, stiffness: 180 },
   });
 
-  const translateY = interpolate(entranceSpring, [0, 1], [18, 0]);
+  const translateY = interpolate(entranceSpring, [0, 1], [14, 0]);
   const opacity = interpolate(entranceSpring, [0, 1], [0, 1]);
 
-  // Split headline around highlight_phrase so we can wrap the highlight in a Figma selection box
+  // Split display_text around highlight_phrase so we can wrap the highlight in a Figma selection box
   const phrase = beat.highlight_phrase;
-  const phraseIdx = beat.headline.toLowerCase().indexOf(phrase.toLowerCase());
+  const phraseIdx = beat.display_text.toLowerCase().indexOf(phrase.toLowerCase());
   const beforeText =
-    phraseIdx >= 0 ? beat.headline.slice(0, phraseIdx) : beat.headline;
+    phraseIdx >= 0 ? beat.display_text.slice(0, phraseIdx) : beat.display_text;
   const matchedPhrase =
     phraseIdx >= 0
-      ? beat.headline.slice(phraseIdx, phraseIdx + phrase.length)
+      ? beat.display_text.slice(phraseIdx, phraseIdx + phrase.length)
       : "";
   const afterText =
-    phraseIdx >= 0 ? beat.headline.slice(phraseIdx + phrase.length) : "";
+    phraseIdx >= 0 ? beat.display_text.slice(phraseIdx + phrase.length) : "";
 
   const beatWords = words.filter((w) => w.beat_id === beat.id);
 
@@ -122,14 +124,15 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
         transform: `translateY(${translateY}px)`,
       }}
     >
-      {/* Subtle beat kicker pill */}
+      {/* Narrative topic eyebrow (debug camera enum hidden behind showDebugCamera) */}
       <div className="mb-3 flex items-center gap-2.5">
         <span
           className="inline-block h-2.5 w-2.5 rounded-sm"
           style={{ backgroundColor: beat.accent_color }}
         />
         <span className="font-mono text-[18px] font-semibold tracking-wider text-slate-400 uppercase">
-          Beat 0{beat.id} · {beat.camera_mode.replace("_", " ")}
+          {beat.eyebrow}
+          {showDebugCamera ? ` · ${beat.camera_mode}` : ""}
         </span>
       </div>
 

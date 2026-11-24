@@ -1,4 +1,4 @@
-"""CPU-only WhisperX forced word-level alignment for v2 kinetic captions."""
+"""CPU-only WhisperX forced word-level alignment mapping spoken_text -> display_text."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 from scipy.signal import resample_poly
 
+from v2.pipeline.pronunciation import normalize_for_tts
 from v2.pipeline.tts_kokoro import SynthesizedBeat
 
 
@@ -25,7 +26,7 @@ def _is_emphasis(word: str, highlight_phrase: str) -> bool:
 
 
 class WhisperXAligner:
-    """Produces millisecond-accurate WordTiming entries via WhisperX Wav2Vec2 forced alignment."""
+    """Aligns spoken_text via WhisperX Wav2Vec2 and maps millisecond spans onto display_text tokens."""
 
     def __init__(self, language_code: str = "en") -> None:
         os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
@@ -41,12 +42,11 @@ class WhisperXAligner:
         all_words: list[dict[str, Any]] = []
 
         for item in beats:
-            # Resample 24 kHz -> 16 kHz required by WhisperX / Wav2Vec2
             audio_16k = resample_poly(item.audio_24k, 2, 3).astype(np.float32)
             speech_sec = len(audio_16k) / 16000.0
             segment = [
                 {
-                    "text": item.beat.headline,
+                    "text": item.beat.spoken_text,
                     "start": 0.0,
                     "end": speech_sec,
                 }
@@ -62,10 +62,10 @@ class WhisperXAligner:
             )
 
             raw_words = aligned.get("word_segments") or []
-            headline_tokens = [t for t in item.beat.headline.split() if t.strip()]
+            display_tokens = [t for t in item.beat.display_text.split() if t.strip()]
             beat_words = self._reconcile_tokens(
                 raw_words=raw_words,
-                headline_tokens=headline_tokens,
+                display_tokens=display_tokens,
                 beat_start_ms=item.start_ms,
                 beat_speech_end_ms=item.speech_end_ms,
                 beat_id=item.beat.id,
@@ -78,14 +78,14 @@ class WhisperXAligner:
     @staticmethod
     def _reconcile_tokens(
         raw_words: list[dict[str, Any]],
-        headline_tokens: list[str],
+        display_tokens: list[str],
         beat_start_ms: int,
         beat_speech_end_ms: int,
         beat_id: int,
         highlight_phrase: str,
     ) -> list[dict[str, Any]]:
-        """Ensure every headline token gets monotonic [start_ms, end_ms] even if Wav2Vec2 skips symbols."""
-        n = len(headline_tokens)
+        """Map spoken-word timestamps cleanly onto display tokens (preserving RCLONE / XSalsa20)."""
+        n = len(display_tokens)
         if n == 0:
             return []
 
@@ -93,25 +93,46 @@ class WhisperXAligner:
         aligned_starts: list[int | None] = [None] * n
         aligned_ends: list[int | None] = [None] * n
 
-        # Match WhisperX output greedily in order
+        # Flatten expected spoken subtokens per display token
         raw_idx = 0
-        for i, token in enumerate(headline_tokens):
-            clean_tok = _PUNCT_RE.sub("", token).lower()
-            while raw_idx < len(raw_words):
-                rw = raw_words[raw_idx]
-                raw_idx += 1
-                rw_word = _PUNCT_RE.sub("", str(rw.get("word", ""))).lower()
-                if not rw_word:
-                    continue
-                if rw_word == clean_tok or clean_tok.startswith(rw_word) or rw_word.startswith(clean_tok):
-                    if "start" in rw and "end" in rw:
-                        s_ms = beat_start_ms + max(0, round(float(rw["start"]) * 1000))
-                        e_ms = beat_start_ms + max(s_ms - beat_start_ms + 40, round(float(rw["end"]) * 1000))
-                        aligned_starts[i] = min(s_ms, beat_speech_end_ms - 40)
-                        aligned_ends[i] = min(e_ms, beat_speech_end_ms)
-                    break
+        for i, disp_tok in enumerate(display_tokens):
+            spoken_subs = [s for s in normalize_for_tts(disp_tok).split() if s.strip()]
+            if not spoken_subs:
+                spoken_subs = [disp_tok]
 
-        # Interpolate any missing tokens smoothly between neighboring anchors
+            first_start: int | None = None
+            last_end: int | None = None
+            for sub in spoken_subs:
+                clean_sub = _PUNCT_RE.sub("", sub).lower()
+                # Look ahead within a small window to stay robust if WhisperX splits/skips punctuation
+                scan_limit = min(len(raw_words), raw_idx + 3)
+                for k in range(raw_idx, scan_limit):
+                    rw = raw_words[k]
+                    rw_word = _PUNCT_RE.sub("", str(rw.get("word", ""))).lower()
+                    if not rw_word:
+                        continue
+                    if (
+                        rw_word == clean_sub
+                        or clean_sub.startswith(rw_word)
+                        or rw_word.startswith(clean_sub)
+                        or clean_sub.replace("-", "") == rw_word.replace("-", "")
+                    ):
+                        if "start" in rw and "end" in rw:
+                            s_ms = beat_start_ms + max(0, round(float(rw["start"]) * 1000))
+                            e_ms = beat_start_ms + max(
+                                s_ms - beat_start_ms + 40,
+                                round(float(rw["end"]) * 1000),
+                            )
+                            if first_start is None:
+                                first_start = min(s_ms, beat_speech_end_ms - 40)
+                            last_end = min(e_ms, beat_speech_end_ms)
+                        raw_idx = k + 1
+                        break
+
+            aligned_starts[i] = first_start
+            aligned_ends[i] = last_end
+
+        # Interpolate any missing display tokens smoothly between neighboring anchors
         for i in range(n):
             if aligned_starts[i] is not None and aligned_ends[i] is not None:
                 continue
@@ -131,11 +152,10 @@ class WhisperXAligner:
             aligned_starts[i] = prev_end
             aligned_ends[i] = min(beat_speech_end_ms, max(prev_end + 40, prev_end + slot))
 
-        # Guarantee strict monotonicity and schema compliance (end_ms >= 1, end_ms > start_ms)
         out: list[dict[str, Any]] = []
         floor_ms = beat_start_ms
         fallback_step = max(40, speech_span // n)
-        for i, token in enumerate(headline_tokens):
+        for i, token in enumerate(display_tokens):
             s_ms = max(floor_ms, aligned_starts[i] if aligned_starts[i] is not None else floor_ms)
             e_ms = max(s_ms + 30, aligned_ends[i] if aligned_ends[i] is not None else s_ms + fallback_step)
             e_ms = min(e_ms, beat_speech_end_ms)

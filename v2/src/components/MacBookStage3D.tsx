@@ -47,7 +47,7 @@ export type GeometryTelemetry = {
 
 const SCREEN_TEX_W = 1600;
 const SCREEN_TEX_H = 1000;
-const TERMINAL_BASE_FONT_PX = 23;
+const TERMINAL_BASE_FONT_PX = 25;
 const FRAME_MARGIN_PX = 16;
 
 function projectBoxToRect(
@@ -87,27 +87,38 @@ function projectBoxToRect(
 }
 
 /**
- * Synchronizes R3F camera position deterministically on every frame
- * so renderFrames/renderMedia and renderStill produce identical framing.
+ * Synchronizes R3F camera position, lookAt target, and FOV deterministically on every frame.
  */
-const CameraSync: React.FC<{ targetCamZ: number }> = ({ targetCamZ }) => {
+const CameraSync: React.FC<{
+  camX: number;
+  camY: number;
+  camZ: number;
+  lookAt: [number, number, number];
+  fov: number;
+}> = ({ camX, camY, camZ, lookAt, fov }) => {
   const { camera } = useThree();
-  camera.position.set(0, 2.05, targetCamZ);
+  camera.position.set(camX, camY, camZ);
+  camera.lookAt(lookAt[0], lookAt[1], lookAt[2]);
+  if (camera instanceof THREE.PerspectiveCamera && Math.abs(camera.fov - fov) > 0.01) {
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+  }
   camera.updateMatrixWorld(true);
   return null;
 };
 
 /**
  * Loads local studio.hdr (PMREM) + Draco-compressed PBR laptop.glb from v2/public/
- * with zero external network fetches, dirty-state rasterizes screenCanvas before R3F
- * advances, and ensures R3F renders the committed GLB before releasing delayRender.
+ * with soft desk contact shadow, studio rim glow, and dirty-state CanvasTexture memoization.
  */
 const LocalPbrLaptopStage: React.FC<{
   canvas: HTMLCanvasElement;
   texture: THREE.CanvasTexture;
+  contactShadowTexture: THREE.CanvasTexture;
   beat: Beat;
-  beatProgress: number;
+  beatElapsedSec: number;
   stateKey: string;
+  targetRotX: number;
   targetRotY: number;
   subtleFloatY: number;
   vocalEnergy: number;
@@ -120,9 +131,11 @@ const LocalPbrLaptopStage: React.FC<{
 }> = ({
   canvas,
   texture,
+  contactShadowTexture,
   beat,
-  beatProgress,
+  beatElapsedSec,
   stateKey,
+  targetRotX,
   targetRotY,
   subtleFloatY,
   vocalEnergy,
@@ -145,24 +158,21 @@ const LocalPbrLaptopStage: React.FC<{
     renderHandleRef.current = delayRender("Loading local laptop.glb + studio.hdr");
   }
 
-  // Dirty-state memoization BEFORE R3F's ManualFrameRenderer useEffect calls advance()
   useLayoutEffect(() => {
     if (lastStateKeyRef.current === stateKey) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    drawMacBookScreen(ctx, SCREEN_TEX_W, SCREEN_TEX_H, beat, beatProgress, timeSec);
+    drawMacBookScreen(ctx, SCREEN_TEX_W, SCREEN_TEX_H, beat, beatElapsedSec, timeSec);
     texture.needsUpdate = true;
     lastStateKeyRef.current = stateKey;
-  }, [canvas, texture, stateKey, beat, beatProgress, timeSec]);
+  }, [canvas, texture, stateKey, beat, beatElapsedSec, timeSec]);
 
-  // Clamp anisotropy to GPU WebGL capability limit
   useEffect(() => {
     const maxAniso = gl.capabilities.getMaxAnisotropy();
     texture.anisotropy = Math.min(16, Math.max(1, maxAniso));
     texture.needsUpdate = true;
   }, [gl, texture]);
 
-  // Load local Draco-compressed GLB + local Radiance HDRI once per mount
   useEffect(() => {
     let cancelled = false;
     let envTarget: THREE.WebGLRenderTarget | null = null;
@@ -189,7 +199,7 @@ const LocalPbrLaptopStage: React.FC<{
         envTarget = pmrem.fromEquirectangular(hdrTex);
         hdrTex.dispose();
         scene.environment = envTarget.texture;
-        scene.environmentIntensity = 1.25;
+        scene.environmentIntensity = 1.65;
 
         loadedGlb = gltf.scene;
         loadedGlb.traverse((obj) => {
@@ -201,7 +211,7 @@ const LocalPbrLaptopStage: React.FC<{
             });
             screenMeshRef.current = obj;
           } else if (obj.material instanceof THREE.MeshStandardMaterial) {
-            obj.material.envMapIntensity = 1.35;
+            obj.material.envMapIntensity = 1.75;
             obj.material.needsUpdate = true;
           }
         });
@@ -240,8 +250,6 @@ const LocalPbrLaptopStage: React.FC<{
     };
   }, [gl, scene, texture]);
 
-  // Once GLB + HDRI have committed into the R3F scene graph, render frame synchronously
-  // and only then release delayRender().
   useEffect(() => {
     if (!assetsReady || !laptopScene) return;
     advance(performance.now());
@@ -252,7 +260,6 @@ const LocalPbrLaptopStage: React.FC<{
     }
   }, [assetsReady, laptopScene, advance]);
 
-  // Deterministic Box3 + planar screen quad projection telemetry
   useEffect(() => {
     if (!auditGeometry || !assetsReady || !laptopRootRef.current || !screenMeshRef.current) {
       return;
@@ -327,6 +334,7 @@ const LocalPbrLaptopStage: React.FC<{
     scene,
     camera,
     targetRotY,
+    targetRotX,
   ]);
 
   const keyRows = 4;
@@ -334,8 +342,8 @@ const LocalPbrLaptopStage: React.FC<{
 
   return (
     <group
-      position={[0, -0.95 + subtleFloatY, 0]}
-      rotation={[0.08, targetRotY, 0]}
+      position={[0, -0.92 + subtleFloatY, 0]}
+      rotation={[targetRotX, targetRotY, 0]}
     >
       <group ref={laptopRootRef}>
         {laptopScene && <primitive object={laptopScene} />}
@@ -353,11 +361,11 @@ const LocalPbrLaptopStage: React.FC<{
                 <mesh key={`${r}-${c}`} position={[kx, 0, kz]}>
                   <boxGeometry args={[0.19, 0.02, 0.19]} />
                   <meshStandardMaterial
-                    color="#111622"
+                    color="#0C1018"
                     emissive={accentColor}
-                    emissiveIntensity={0.28 * vocalEnergy * wave}
-                    roughness={0.42}
-                    metalness={0.25}
+                    emissiveIntensity={0.32 * vocalEnergy * wave}
+                    roughness={0.38}
+                    metalness={0.35}
                   />
                 </mesh>
               );
@@ -372,33 +380,36 @@ const LocalPbrLaptopStage: React.FC<{
             <meshPhysicalMaterial
               color="#FFFFFF"
               transparent
-              opacity={0.055}
-              roughness={0.06}
-              metalness={0.1}
+              opacity={0.05}
+              roughness={0.05}
+              metalness={0.12}
               clearcoat={1.0}
-              clearcoatRoughness={0.05}
-              reflectivity={0.95}
+              clearcoatRoughness={0.04}
+              reflectivity={0.96}
             />
           </mesh>
         </group>
       </group>
 
-      {/* Studio desk floor plane */}
-      <mesh position={[0, -0.07, 0.6]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[12, 10]} />
-        <meshStandardMaterial color="#090C12" metalness={0.35} roughness={0.55} />
+      {/* Soft radial contact shadow plane directly beneath chassis */}
+      <mesh position={[0, -0.065, 0.6]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[5.4, 4.2]} />
+        <meshBasicMaterial
+          map={contactShadowTexture}
+          transparent
+          opacity={0.78}
+          depthWrite={false}
+        />
       </mesh>
     </group>
   );
 };
 
 /**
- * GPU-accelerated React Three Fiber 3D PBR Laptop Stage.
- * Uses local Draco-compressed GLB, local Radiance HDRI, and dirty-state memoized CanvasTexture.
+ * GPU-accelerated React Three Fiber 3D PBR Laptop Stage with dramatic camera choreography.
  */
 export const MacBookStage3D: React.FC<MacBookStage3DProps> = ({
   beat,
-  beatProgress,
   words,
   auditGeometry = false,
 }) => {
@@ -406,13 +417,14 @@ export const MacBookStage3D: React.FC<MacBookStage3DProps> = ({
   const { fps, width, height } = useVideoConfig();
   const timeSec = frame / fps;
   const currentMs = timeSec * 1000;
+  const beatElapsedSec = Math.max(0, (currentMs - beat.start_ms) / 1000);
 
   const activeWord = words.find(
     (w) => currentMs >= w.start_ms && currentMs <= w.end_ms,
   );
   const vocalEnergy = activeWord ? (activeWord.emphasis ? 1.0 : 0.65) : 0.22;
 
-  const { canvas, texture } = useMemo(() => {
+  const { canvas, texture, contactShadowTexture } = useMemo(() => {
     const c = document.createElement("canvas");
     c.width = SCREEN_TEX_W;
     c.height = SCREEN_TEX_H;
@@ -422,57 +434,103 @@ export const MacBookStage3D: React.FC<MacBookStage3DProps> = ({
     tex.magFilter = THREE.LinearFilter;
     tex.generateMipmaps = true;
     tex.anisotropy = 16;
-    return { canvas: c, texture: tex };
+
+    const sc = document.createElement("canvas");
+    sc.width = 256;
+    sc.height = 256;
+    const sctx = sc.getContext("2d");
+    if (sctx) {
+      const grad = sctx.createRadialGradient(128, 128, 12, 128, 128, 124);
+      grad.addColorStop(0, "rgba(0, 0, 0, 0.92)");
+      grad.addColorStop(0.55, "rgba(0, 0, 0, 0.45)");
+      grad.addColorStop(1, "rgba(0, 0, 0, 0.0)");
+      sctx.fillStyle = grad;
+      sctx.fillRect(0, 0, 256, 256);
+    }
+    const shadowTex = new THREE.CanvasTexture(sc);
+    return { canvas: c, texture: tex, contactShadowTexture: shadowTex };
   }, []);
 
-  const stateKey = computeScreenStateKey(beat, beatProgress, timeSec);
+  const stateKey = computeScreenStateKey(beat, beatElapsedSec, timeSec);
 
   useEffect(() => {
     return () => {
       texture.dispose();
+      contactShadowTexture.dispose();
     };
-  }, [texture]);
+  }, [texture, contactShadowTexture]);
 
   const beatStartFrame = Math.round((beat.start_ms / 1000) * fps);
   const localFrame = Math.max(0, frame - beatStartFrame);
   const camSpring = spring({
     frame: localFrame,
     fps,
-    config: { damping: 24, stiffness: 120, mass: 1.1 },
+    config: { damping: 20, stiffness: 115, mass: 1.05 },
   });
 
-  const targetRotY =
-    beat.camera_mode === "SCREEN_FOCUS"
-      ? interpolate(camSpring, [0, 1], [-0.26, 0.05])
-      : beat.camera_mode === "KEYBOARD_MACRO"
-        ? interpolate(camSpring, [0, 1], [0.2, -0.16])
-        : interpolate(camSpring, [0, 1], [-0.34, -0.18]);
+  // Dramatic per-camera-mode choreography
+  let camX = 0;
+  let camY = 2.05;
+  let camZ = 10.2;
+  let fov = 32;
+  let lookAt: [number, number, number] = [0, -0.05, 0.1];
+  let targetRotX = 0.08;
+  let targetRotY = -0.32;
 
-  const targetCamZ =
-    beat.camera_mode === "SCREEN_FOCUS"
-      ? interpolate(camSpring, [0, 1], [11.2, 10.0])
-      : beat.camera_mode === "WIDE_DESK"
-        ? 12.2
-        : interpolate(camSpring, [0, 1], [11.6, 10.8]);
+  if (beat.camera_mode === "SCREEN_FOCUS") {
+    camX = interpolate(camSpring, [0, 1], [-0.45, 0.0]);
+    camY = interpolate(camSpring, [0, 1], [1.35, 0.85]);
+    camZ = interpolate(camSpring, [0, 1], [10.8, 9.85]);
+    fov = 34;
+    lookAt = [0, 0.36, -0.18];
+    targetRotX = interpolate(camSpring, [0, 1], [0.09, 0.04]);
+    targetRotY = interpolate(camSpring, [0, 1], [-0.14, 0.01]);
+  } else if (beat.camera_mode === "KEYBOARD_MACRO") {
+    camX = interpolate(camSpring, [0, 1], [0.65, 0.24]);
+    camY = interpolate(camSpring, [0, 1], [2.45, 2.05]);
+    camZ = interpolate(camSpring, [0, 1], [10.6, 9.45]);
+    fov = 33;
+    lookAt = [0, 0.28, 0.36];
+    targetRotX = interpolate(camSpring, [0, 1], [0.14, 0.10]);
+    targetRotY = interpolate(camSpring, [0, 1], [0.36, 0.16]);
+  } else if (beat.camera_mode === "WIDE_DESK") {
+    camX = 0;
+    camY = interpolate(camSpring, [0, 1], [1.95, 2.35]);
+    camZ = interpolate(camSpring, [0, 1], [10.4, 12.4]);
+    fov = 32;
+    lookAt = [0, -0.08, 0.18];
+    targetRotX = 0.08;
+    targetRotY = interpolate(camSpring, [0, 1], [-0.28, 0.0]);
+  } else {
+    // HERO_ISOMETRIC: bold 3/4 tilted hero angle
+    camX = interpolate(camSpring, [0, 1], [-0.45, 0.0]);
+    camY = interpolate(camSpring, [0, 1], [2.35, 2.02]);
+    camZ = interpolate(camSpring, [0, 1], [11.2, 9.7]);
+    fov = 32;
+    lookAt = [0, -0.05, 0.15];
+    targetRotX = 0.10;
+    targetRotY = interpolate(camSpring, [0, 1], [-0.56, -0.36]);
+  }
 
-  const subtleFloatY = Math.sin(timeSec * 1.4) * 0.03;
+  const subtleFloatY = Math.sin(timeSec * 1.4) * 0.025;
   const accentColor = useMemo(() => new THREE.Color(beat.accent_color), [beat.accent_color]);
 
   return (
     <ThreeCanvas
       width={width}
       height={height}
-      camera={{ position: [0, 2.05, targetCamZ], fov: 32 }}
+      camera={{ position: [camX, camY, camZ], fov }}
       gl={{ antialias: true, alpha: true }}
     >
-      <CameraSync targetCamZ={targetCamZ} />
-      <ambientLight intensity={0.48} />
-      <directionalLight position={[5, 7, 6]} intensity={1.4} color="#F8FAFC" />
-      <directionalLight position={[-6, 4, 3]} intensity={0.95} color="#38BDF8" />
-      <directionalLight position={[0, 5, -5]} intensity={0.9} color="#CBD5E1" />
+      <CameraSync camX={camX} camY={camY} camZ={camZ} lookAt={lookAt} fov={fov} />
+      {/* Studio key + contrast fill + crisp metallic rim light behind chassis */}
+      <ambientLight intensity={0.34} />
+      <directionalLight position={[5.5, 7.5, 5.5]} intensity={1.85} color="#F8FAFC" />
+      <directionalLight position={[-6.5, 3.8, 2.5]} intensity={1.1} color="#38BDF8" />
+      <directionalLight position={[0, 3.8, -6.2]} intensity={2.4} color="#E2E8F0" />
       <pointLight
-        position={[0, 1.4, 3.2]}
-        intensity={1.3 * vocalEnergy}
+        position={[0, 1.3, 3.0]}
+        intensity={1.5 * vocalEnergy}
         distance={8}
         color={accentColor}
       />
@@ -480,9 +538,11 @@ export const MacBookStage3D: React.FC<MacBookStage3DProps> = ({
       <LocalPbrLaptopStage
         canvas={canvas}
         texture={texture}
+        contactShadowTexture={contactShadowTexture}
         beat={beat}
-        beatProgress={beatProgress}
+        beatElapsedSec={beatElapsedSec}
         stateKey={stateKey}
+        targetRotX={targetRotX}
         targetRotY={targetRotY}
         subtleFloatY={subtleFloatY}
         vocalEnergy={vocalEnergy}

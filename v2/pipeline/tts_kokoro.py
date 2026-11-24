@@ -82,7 +82,7 @@ class KokoroSynthesizer:
 
     SAMPLE_RATE = 24000
     OUTPUT_RATE = 48000
-    TTS_SPEC_VERSION = "kokoro-v1.0-clean-trim-v4"
+    TTS_SPEC_VERSION = "kokoro-v1.0-clean-spoken-v5"
 
     def __init__(
         self,
@@ -114,7 +114,7 @@ class KokoroSynthesizer:
         for idx, beat in enumerate(beats):
             raw_chunks: list[np.ndarray] = []
             for _, _, audio in self._pipeline(
-                beat.narration,
+                beat.spoken_text,
                 voice=self.voice,
                 speed=self.speed,
                 split_pattern=r"\n+",

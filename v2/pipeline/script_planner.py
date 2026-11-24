@@ -5,8 +5,11 @@ from __future__ import annotations
 from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
+from v2.pipeline.pronunciation import normalize_for_tts
+
 
 CameraMode = Literal["HERO_ISOMETRIC", "SCREEN_FOCUS", "KEYBOARD_MACRO", "WIDE_DESK"]
+ShotType = Literal["laptop_3d", "kinetic_hook", "flow_diagram"]
 ScreenMode = Literal[
     "terminal_remotes",
     "cloud_transfer",
@@ -42,8 +45,10 @@ class NotificationSpec(BaseModel):
 
 class BeatPlan(BaseModel):
     id: int = Field(..., ge=1)
-    narration: str = Field(..., min_length=1, max_length=220)
-    headline: str = Field(..., min_length=1, max_length=140)
+    eyebrow: str = Field(..., min_length=1, max_length=40)
+    shot_type: ShotType = "laptop_3d"
+    display_text: str = Field(..., min_length=1, max_length=140)
+    spoken_text: str = Field(..., min_length=1, max_length=240)
     highlight_phrase: str = Field(..., min_length=1)
     camera_mode: CameraMode
     accent_color: str = Field(..., pattern=r"^#[0-9a-fA-F]{6}$")
@@ -57,17 +62,44 @@ class ScriptPlan(BaseModel):
     beats: list[BeatPlan] = Field(..., min_length=1)
 
 
+def _beat(
+    *,
+    id: int,
+    eyebrow: str,
+    shot_type: ShotType,
+    display_text: str,
+    highlight_phrase: str,
+    camera_mode: CameraMode,
+    accent_color: str,
+    notification: Optional[NotificationSpec],
+    screen: ScreenSpec,
+) -> BeatPlan:
+    return BeatPlan(
+        id=id,
+        eyebrow=eyebrow,
+        shot_type=shot_type,
+        display_text=display_text,
+        spoken_text=normalize_for_tts(display_text),
+        highlight_phrase=highlight_phrase,
+        camera_mode=camera_mode,
+        accent_color=accent_color,
+        notification=notification,
+        screen=screen,
+    )
+
+
 def build_script_plan(topic: str) -> ScriptPlan:
-    """Create a deterministic, high-retention 6-beat script plan for a topic."""
+    """Create a deterministic, high-retention 6-beat script plan with varied shot primitives."""
     if "rclone" in topic.lower():
         return ScriptPlan(
             topic="Rclone Cloud Sync Engine",
             product_name="Rclone",
             beats=[
-                BeatPlan(
+                _beat(
                     id=1,
-                    narration="Stop paying for cloud sync apps. Rclone is pure open-source CLI power for your Mac.",
-                    headline="Stop paying for cloud sync apps. Rclone is pure open-source CLI power for your Mac.",
+                    eyebrow="01 / UNIFIED CLI",
+                    shot_type="kinetic_hook",
+                    display_text="Stop paying for cloud sync apps. Rclone is pure open-source CLI power for your Mac.",
                     highlight_phrase="open-source CLI power",
                     camera_mode="HERO_ISOMETRIC",
                     accent_color="#00F0FF",
@@ -86,15 +118,16 @@ def build_script_plan(topic: str) -> ScriptPlan:
                         lines=[
                             ScreenLineSpec(label="gdrive:", detail="Google Drive Enterprise (10 TB)", tone="amber"),
                             ScreenLineSpec(label="s3:", detail="Amazon S3 Direct Multi-Part", tone="cyan"),
-                            ScreenLineSpec(label="crypt:", detail="AES-256 Zero-Knowledge Vault", tone="rose"),
+                            ScreenLineSpec(label="crypt:", detail="NaCl SecretBox Encrypted Vault", tone="rose"),
                             ScreenLineSpec(label="b2:", detail="Backblaze B2 Immutable Archive", tone="emerald"),
                         ],
                     ),
                 ),
-                BeatPlan(
+                _beat(
                     id=2,
-                    narration="Stream terabytes from Google Drive straight to AWS S3 with zero local disk used.",
-                    headline="Stream terabytes from Google Drive straight to AWS S3 with zero local disk used.",
+                    eyebrow="02 / ZERO-DISK PIPE",
+                    shot_type="flow_diagram",
+                    display_text="Stream terabytes from Google Drive straight to AWS S3 with zero local disk used.",
                     highlight_phrase="zero local disk",
                     camera_mode="SCREEN_FOCUS",
                     accent_color="#10B981",
@@ -118,10 +151,11 @@ def build_script_plan(topic: str) -> ScriptPlan:
                         ],
                     ),
                 ),
-                BeatPlan(
+                _beat(
                     id=3,
-                    narration="Run one command to mount any cloud bucket as a virtual hard drive in Finder.",
-                    headline="Run one command to mount any cloud bucket as a virtual hard drive in Finder.",
+                    eyebrow="03 / VIRTUAL DRIVE",
+                    shot_type="laptop_3d",
+                    display_text="Run one command to mount any cloud bucket as a virtual hard drive in Finder.",
                     highlight_phrase="virtual hard drive",
                     camera_mode="KEYBOARD_MACRO",
                     accent_color="#38BDF8",
@@ -145,37 +179,39 @@ def build_script_plan(topic: str) -> ScriptPlan:
                         ],
                     ),
                 ),
-                BeatPlan(
+                _beat(
                     id=4,
-                    narration="Rclone Crypt locks all files with AES-256 keys before they leave your laptop.",
-                    headline="Rclone Crypt locks all files with AES-256 keys before they leave your laptop.",
-                    highlight_phrase="AES-256",
+                    eyebrow="04 / ZERO-KNOWLEDGE CRYPT",
+                    shot_type="laptop_3d",
+                    display_text="Rclone Crypt locks all files with NaCl SecretBox before they leave your laptop.",
+                    highlight_phrase="NaCl SecretBox",
                     camera_mode="SCREEN_FOCUS",
                     accent_color="#FB7185",
                     notification=NotificationSpec(
                         title="Zero-Knowledge Vault Active",
-                        body="Filename + payload encrypted client-side with NaCl/AES",
+                        body="Encrypted client-side via NaCl (XSalsa20 + Poly1305)",
                     ),
                     screen=ScreenSpec(
                         window_title="rclone crypt — Zero-Knowledge Vault",
                         mode="crypt_vault",
                         command="rclone copy ./contracts crypt:vault --progress",
-                        subtitle="Client-side AES-256 + filename obfuscation",
+                        subtitle="Client-side XSalsa20 + Poly1305 • Key: scrypt",
                         metric_label="CIPHER",
-                        metric_value="AES-256-GCM",
+                        metric_value="XSalsa20",
                         progress_pct=100,
                         lines=[
                             ScreenLineSpec(label="LOCAL", detail="contracts_q4.pdf (Plaintext on SSD)", tone="emerald"),
-                            ScreenLineSpec(label="CIPHER", detail="0x9F4A...E82C.bin (Encrypted in RAM)", tone="rose"),
-                            ScreenLineSpec(label="KEYS", detail="Argon2id local key derivation only", tone="amber"),
+                            ScreenLineSpec(label="CIPHER", detail="NaCl SecretBox (XSalsa20 + Poly1305)", tone="rose"),
+                            ScreenLineSpec(label="KEYS", detail="scrypt key derivation (pass + salt2)", tone="amber"),
                             ScreenLineSpec(label="CLOUD", detail="Provider sees zero readable filenames", tone="slate"),
                         ],
                     ),
                 ),
-                BeatPlan(
+                _beat(
                     id=5,
-                    narration="It checks MD5 hashes, resumes dropped syncs, and runs nightly backups fast.",
-                    headline="It checks MD5 hashes, resumes dropped syncs, and runs nightly backups fast.",
+                    eyebrow="05 / HASH INTEGRITY",
+                    shot_type="laptop_3d",
+                    display_text="It checks MD5 hashes, resumes dropped syncs, and runs nightly backups fast.",
                     highlight_phrase="MD5 hashes",
                     camera_mode="HERO_ISOMETRIC",
                     accent_color="#FBBF24",
@@ -199,10 +235,11 @@ def build_script_plan(topic: str) -> ScriptPlan:
                         ],
                     ),
                 ),
-                BeatPlan(
+                _beat(
                     id=6,
-                    narration="Save this tip now and comment RCLONE to get the full command cheatsheet.",
-                    headline="Save this tip now and comment RCLONE to get the full command cheatsheet.",
+                    eyebrow="06 / COMMAND CHEATSHEET",
+                    shot_type="laptop_3d",
+                    display_text="Save this tip now and comment RCLONE to get the full command cheatsheet.",
                     highlight_phrase="comment RCLONE",
                     camera_mode="WIDE_DESK",
                     accent_color="#00F0FF",
@@ -235,10 +272,11 @@ def build_script_plan(topic: str) -> ScriptPlan:
         topic=short_name,
         product_name=short_name,
         beats=[
-            BeatPlan(
+            _beat(
                 id=1,
-                narration=f"Stop wasting hours on manual workflows. {short_name} automates everything cleanly.",
-                headline=f"Stop wasting hours on manual workflows. {short_name} automates everything cleanly.",
+                eyebrow="01 / WORKFLOW",
+                shot_type="kinetic_hook",
+                display_text=f"Stop wasting hours on manual workflows. {short_name} automates everything cleanly.",
                 highlight_phrase="automates everything",
                 camera_mode="HERO_ISOMETRIC",
                 accent_color="#00F0FF",
@@ -262,10 +300,11 @@ def build_script_plan(topic: str) -> ScriptPlan:
                     ],
                 ),
             ),
-            BeatPlan(
+            _beat(
                 id=2,
-                narration=f"Save this breakdown and try {short_name} in your next project.",
-                headline=f"Save this breakdown and try {short_name} in your next project.",
+                eyebrow="02 / VERIFICATION",
+                shot_type="laptop_3d",
+                display_text=f"Save this breakdown and try {short_name} in your next project.",
                 highlight_phrase=f"try {short_name}",
                 camera_mode="WIDE_DESK",
                 accent_color="#10B981",

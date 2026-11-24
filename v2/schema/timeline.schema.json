@@ -18,6 +18,21 @@
           "title": "End Ms",
           "type": "integer"
         },
+        "eyebrow": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Eyebrow",
+          "type": "string"
+        },
+        "shot_type": {
+          "enum": [
+            "laptop_3d",
+            "kinetic_hook",
+            "flow_diagram"
+          ],
+          "title": "Shot Type",
+          "type": "string"
+        },
         "camera_mode": {
           "enum": [
             "HERO_ISOMETRIC",
@@ -33,10 +48,16 @@
           "title": "Accent Color",
           "type": "string"
         },
-        "headline": {
+        "display_text": {
           "maxLength": 140,
           "minLength": 1,
-          "title": "Headline",
+          "title": "Display Text",
+          "type": "string"
+        },
+        "spoken_text": {
+          "maxLength": 240,
+          "minLength": 1,
+          "title": "Spoken Text",
           "type": "string"
         },
         "highlight_phrase": {
@@ -63,9 +84,12 @@
         "id",
         "start_ms",
         "end_ms",
+        "eyebrow",
+        "shot_type",
         "camera_mode",
         "accent_color",
-        "headline",
+        "display_text",
+        "spoken_text",
         "highlight_phrase",
         "screen"
       ],

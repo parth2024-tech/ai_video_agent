@@ -7,7 +7,7 @@ import { enableTailwind } from "@remotion/tailwind-v4";
 import { PNG } from "pngjs";
 import { TimelineSchema, type Timeline } from "../schema/timeline";
 import type { GeometryTelemetry, Rect2D } from "../src/components/MacBookStage3D";
-import type { AuditReport } from "../src/components/SafeZoneAuditor";
+import type { AuditReport, RectBox } from "../src/components/SafeZoneAuditor";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const V2_ROOT = path.resolve(__dirname, "..");
@@ -30,10 +30,24 @@ export type RoiCriticMetrics = {
   sampledFrames: number;
   overflowChecks: number;
   safeZoneChecks: number;
+  siblingPairChecks: number;
   minScreenRoiStd: number;
-  interBeatScreenRoiMeanAbsDiff: number;
+  screenFocusMaxWidthPct: number;
+  interBeatRoiMeanAbsDiff: number;
+  interBeat3DScreenMeanAbsDiff: number;
   comparedBeats: [number, number];
 };
+
+function toRect2D(box: RectBox): Rect2D {
+  return {
+    left: box.left,
+    top: box.top,
+    right: box.right,
+    bottom: box.bottom,
+    width: Math.max(1, box.right - box.left),
+    height: Math.max(1, box.bottom - box.top),
+  };
+}
 
 function computeScreenRoiStd(png: PNG, rect: Rect2D): number {
   const x0 = Math.max(0, Math.floor(rect.left));
@@ -56,10 +70,10 @@ function computeScreenRoiStd(png: PNG, rect: Rect2D): number {
 }
 
 /**
- * Sample a normalized 128x80 grid across two screenRect crops so screen UI deltas
- * remain measurable even when camera framing shifts between Beat 1 and Beat 4.
+ * Sample a normalized 128x80 grid across two ROI crops so screen/stage deltas
+ * remain measurable even when camera framing shifts across beats.
  */
-function computeNormalizedScreenRoiDiff(
+function computeNormalizedRoiDiff(
   pngA: PNG,
   rectA: Rect2D,
   pngB: PNG,
@@ -126,7 +140,8 @@ export async function validateTimelineAndSafeZone(options: {
   const keyframes: string[] = [];
   const reports: AuditReport[] = [];
   let minScreenRoiStd = Infinity;
-  const beatWrapSamples = new Map<number, { png: PNG; rect: Rect2D }>();
+  let screenFocusMaxWidthPct = 0;
+  const beatWrapSamples = new Map<number, { png: PNG; rect: Rect2D; shotType: string }>();
 
   try {
     const composition = await selectComposition({
@@ -196,27 +211,56 @@ export async function validateTimelineAndSafeZone(options: {
         });
 
         keyframes.push(outPng);
-        if (!capturedDom || !capturedGeom) {
-          throw new Error(
-            `Missing critic telemetry at beat ${beat.id} (${sample.label}, frame ${frame}): dom=${Boolean(capturedDom)}, geom=${Boolean(capturedGeom)}`,
-          );
+        if (!capturedDom) {
+          throw new Error(`Missing DOM critic telemetry at beat ${beat.id} (${sample.label}, frame ${frame})`);
         }
         const domReport = capturedDom as AuditReport;
-        const geomReport = capturedGeom as GeometryTelemetry;
+        const geomReport = capturedGeom as GeometryTelemetry | null;
+        const is3dBeat = beat.shot_type === "laptop_3d";
+        if (is3dBeat && !geomReport) {
+          throw new Error(`Missing 3D Geometry telemetry at laptop_3d beat ${beat.id} (${sample.label}, frame ${frame})`);
+        }
         reports.push(domReport);
 
-        // Strictly cropped MacBook Screen ROI non-black WebGL variance sentinel
+        const roiRect = is3dBeat
+          ? geomReport!.screenRect
+          : domReport.stageRoiRect
+            ? toRect2D(domReport.stageRoiRect)
+            : null;
+        if (!roiRect) {
+          throw new Error(`Missing stage ROI rect at beat ${beat.id} (${sample.label}, shot_type=${beat.shot_type})`);
+        }
+
+        if (is3dBeat && (sample.label === "wrap" || sample.label === "overshoot")) {
+          const captionBottom = Math.max(0, ...domReport.captionBoxes.map((b) => b.bottom));
+          if (captionBottom > 0 && geomReport!.screenRect.top < captionBottom) {
+            throw new Error(
+              `Beat ${beat.id} (${beat.camera_mode}, ${sample.label}) screen top (${geomReport!.screenRect.top.toFixed(1)}px) collides with caption bottom (${captionBottom.toFixed(1)}px)!`,
+            );
+          }
+        }
+        if (is3dBeat && beat.camera_mode === "SCREEN_FOCUS" && sample.label === "wrap") {
+          const widthPct = geomReport!.screenWidthRatio * 100;
+          if (widthPct > screenFocusMaxWidthPct) screenFocusMaxWidthPct = widthPct;
+          if (geomReport!.screenWidthRatio < 0.85 || geomReport!.screenWidthRatio > 0.96) {
+            throw new Error(
+              `SCREEN_FOCUS beat ${beat.id} screen width ${widthPct.toFixed(1)}% outside [85.0%, 96.0%] target!`,
+            );
+          }
+        }
+
+        // Strictly cropped ROI non-black variance sentinel
         const png = PNG.sync.read(fs.readFileSync(outPng));
-        const roiStd = computeScreenRoiStd(png, geomReport.screenRect);
+        const roiStd = computeScreenRoiStd(png, roiRect);
         if (roiStd < minScreenRoiStd) minScreenRoiStd = roiStd;
         if (roiStd <= 5.0) {
           throw new Error(
-            `WebGL screen ROI luma std=${roiStd.toFixed(2)} <= 5.0 at beat ${beat.id} (${sample.label}, frame ${frame}) — blank/crashed WebGL screen suspected.`,
+            `Stage/Screen ROI luma std=${roiStd.toFixed(2)} <= 5.0 at beat ${beat.id} (${sample.label}, frame ${frame})`,
           );
         }
 
         if (sample.label === "wrap") {
-          beatWrapSamples.set(beat.id, { png, rect: geomReport.screenRect });
+          beatWrapSamples.set(beat.id, { png, rect: roiRect, shotType: beat.shot_type });
         }
       }
     }
@@ -226,32 +270,47 @@ export async function validateTimelineAndSafeZone(options: {
 
   const allViolations = reports.flatMap((r) => r.violations);
   if (allViolations.length > 0) {
-    console.error("❌ [SafeZone Critic] Layout violations detected:");
+    console.error("❌ [SafeZone + Sibling Critic] Layout violations detected:");
     console.error(JSON.stringify(allViolations, null, 2));
-    throw new Error(`Safe-zone/overflow audit failed with ${allViolations.length} violation(s).`);
+    throw new Error(`Layout audit failed with ${allViolations.length} violation(s).`);
   }
 
-  // Assert inter-beat screen ROI pixel delta (Beat 1 vs Beat 4, or Beat 1 vs last beat if < 4 beats)
   const firstBeatId = timeline.beats[0].id;
   const targetBeatId =
     timeline.beats.find((b) => b.id === 4)?.id ??
     timeline.beats[timeline.beats.length - 1].id;
-  let interBeatScreenRoiMeanAbsDiff = 0;
+  let interBeatRoiMeanAbsDiff = 0;
   if (firstBeatId !== targetBeatId) {
     const sampleA = beatWrapSamples.get(firstBeatId);
     const sampleB = beatWrapSamples.get(targetBeatId);
     if (!sampleA || !sampleB) {
-      throw new Error(`Missing screen ROI samples for Beat ${firstBeatId} / Beat ${targetBeatId}`);
+      throw new Error(`Missing ROI samples for Beat ${firstBeatId} / Beat ${targetBeatId}`);
     }
-    interBeatScreenRoiMeanAbsDiff = computeNormalizedScreenRoiDiff(
+    interBeatRoiMeanAbsDiff = computeNormalizedRoiDiff(
       sampleA.png,
       sampleA.rect,
       sampleB.png,
       sampleB.rect,
     );
-    if (interBeatScreenRoiMeanAbsDiff <= 3.0) {
+    if (interBeatRoiMeanAbsDiff <= 3.0) {
       throw new Error(
-        `Screen ROI pixel delta Beat ${firstBeatId} vs Beat ${targetBeatId} is ${interBeatScreenRoiMeanAbsDiff.toFixed(2)} <= 3.0 — screen CanvasTexture appears frozen!`,
+        `ROI pixel delta Beat ${firstBeatId} vs Beat ${targetBeatId} is ${interBeatRoiMeanAbsDiff.toFixed(2)} <= 3.0 — stage appears frozen!`,
+      );
+    }
+  }
+
+  // Also explicitly verify two laptop_3d beats differ on the 3D screen CanvasTexture
+  const laptop3dEntries = Array.from(beatWrapSamples.entries()).filter(
+    ([, val]) => val.shotType === "laptop_3d",
+  );
+  let interBeat3DScreenMeanAbsDiff = interBeatRoiMeanAbsDiff;
+  if (laptop3dEntries.length >= 2) {
+    const [bA, sA] = laptop3dEntries[0];
+    const [bB, sB] = laptop3dEntries[1];
+    interBeat3DScreenMeanAbsDiff = computeNormalizedRoiDiff(sA.png, sA.rect, sB.png, sB.rect);
+    if (interBeat3DScreenMeanAbsDiff <= 3.0) {
+      throw new Error(
+        `3D Screen CanvasTexture frozen between Beat ${bA} and Beat ${bB}: MAD=${interBeat3DScreenMeanAbsDiff.toFixed(2)} <= 3.0`,
       );
     }
   }
@@ -260,16 +319,20 @@ export async function validateTimelineAndSafeZone(options: {
     sampledFrames: reports.length,
     overflowChecks: reports.reduce((s, r) => s + r.checkedOverflowNodes, 0),
     safeZoneChecks: reports.reduce((s, r) => s + r.checkedSafeZoneNodes, 0),
+    siblingPairChecks: reports.reduce((s, r) => s + r.checkedSiblingPairs, 0),
     minScreenRoiStd,
-    interBeatScreenRoiMeanAbsDiff,
+    screenFocusMaxWidthPct,
+    interBeatRoiMeanAbsDiff,
+    interBeat3DScreenMeanAbsDiff,
     comparedBeats: [firstBeatId, targetBeatId],
   };
 
   console.log(
-    `✅ [Peak-Envelope + ROI Critic] Passed ${metrics.sampledFrames} frames (3/beat: +180ms overshoot, wrap, -120ms transition) | ` +
-      `${metrics.overflowChecks} overflow, ${metrics.safeZoneChecks} safe-zone | ` +
-      `minScreenRoiStd=${metrics.minScreenRoiStd.toFixed(2)} (>5.0) | ` +
-      `Beat${firstBeatId}↔Beat${targetBeatId} screenRoiMAD=${metrics.interBeatScreenRoiMeanAbsDiff.toFixed(2)} (>3.0).`,
+    `✅ [Peak-Envelope + Sibling + ROI Critic] Passed ${metrics.sampledFrames} frames (3/beat) | ` +
+      `${metrics.overflowChecks} overflow, ${metrics.safeZoneChecks} safe-zone, ${metrics.siblingPairChecks} sibling-pairs | ` +
+      `minRoiStd=${metrics.minScreenRoiStd.toFixed(2)} (>5.0) | ` +
+      `screenFocusWidth=${metrics.screenFocusMaxWidthPct.toFixed(1)}% | ` +
+      `Beat${firstBeatId}↔Beat${targetBeatId} MAD=${metrics.interBeatRoiMeanAbsDiff.toFixed(2)} (3D MAD=${metrics.interBeat3DScreenMeanAbsDiff.toFixed(2)})`,
   );
 
   return { timeline, serveUrl, keyframes, metrics };

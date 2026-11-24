@@ -15,6 +15,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from v2.pipeline.align_whisperx import WhisperXAligner
 from v2.pipeline.cache import StageCache, sha256_json
+from v2.pipeline.pronunciation import normalize_for_tts
 from v2.pipeline.script_planner import build_script_plan
 from v2.pipeline.sfx_mixer import (
     DEFAULT_SFX_DIR,
@@ -30,24 +31,34 @@ class TestPhase2Pipeline(unittest.TestCase):
         plan = build_script_plan("https://github.com/rclone/rclone.git")
         self.assertEqual(len(plan.beats), 6)
         for beat in plan.beats:
-            self.assertLessEqual(len(beat.headline), 140)
-            self.assertIn(beat.highlight_phrase.lower(), beat.headline.lower())
+            self.assertLessEqual(len(beat.display_text), 140)
+            self.assertIn(beat.highlight_phrase.lower(), beat.display_text.lower())
+        self.assertIn("R-clone", plan.beats[5].spoken_text)
+        self.assertIn("RCLONE", plan.beats[5].display_text)
+        self.assertIn("NaCl SecretBox", plan.beats[3].display_text)
+        self.assertIn("XSalsa20", plan.beats[3].screen.metric_value or "")
+
+    def test_pronunciation_normalizer(self) -> None:
+        self.assertEqual(
+            normalize_for_tts("Comment RCLONE for NaCl SecretBox"),
+            "Comment R-clone for Nackle SecretBox",
+        )
 
     def test_reconcile_tokens_guarantees_monotonic_words(self) -> None:
-        tokens = ["Rclone", "Crypt", "locks", "every", "file", "with", "AES-256."]
+        tokens = ["Rclone", "Crypt", "locks", "every", "file", "with", "XSalsa20."]
         raw = [
-            {"word": "Rclone", "start": 0.1, "end": 0.4},
+            {"word": "R-clone", "start": 0.1, "end": 0.4},
             {"word": "Crypt", "start": 0.45, "end": 0.8},
-            # Intentionally skip middle words to exercise interpolation
-            {"word": "AES-256", "start": 2.0, "end": 2.6},
+            {"word": "X-Salsa", "start": 2.0, "end": 2.3},
+            {"word": "20", "start": 2.3, "end": 2.6},
         ]
         words = WhisperXAligner._reconcile_tokens(
             raw_words=raw,
-            headline_tokens=tokens,
+            display_tokens=tokens,
             beat_start_ms=1000,
             beat_speech_end_ms=4000,
             beat_id=4,
-            highlight_phrase="AES-256",
+            highlight_phrase="XSalsa20",
         )
         self.assertEqual(len(words), len(tokens))
         prev_end = 1000
@@ -81,9 +92,9 @@ class TestPhase2Pipeline(unittest.TestCase):
             self.assertEqual(cache.load_json("align", key, "words.json"), [{"word": "hi"}])
 
     def test_broadcast_loudness_assertions(self) -> None:
-        assert_broadcast_loudness(LoudnessMetrics(-14.05, 3.4, -1.9, "linear"))
+        assert_broadcast_loudness(LoudnessMetrics(-14.05, 1.7, -1.9, "linear"))
         with self.assertRaises(RuntimeError):
-            assert_broadcast_loudness(LoudnessMetrics(-14.6, 2.0, -1.9, "linear"))
+            assert_broadcast_loudness(LoudnessMetrics(-14.6, 0.9, -1.9, "linear"))
         with self.assertRaises(RuntimeError):
             assert_broadcast_loudness(LoudnessMetrics(-14.0, 4.2, -1.2, "linear"))
         with self.assertRaises(RuntimeError):
