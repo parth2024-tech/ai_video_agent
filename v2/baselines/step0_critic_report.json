@@ -1,0 +1,1254 @@
+{
+  "generatedAt": "2026-11-24T20:06:40.528Z",
+  "renderSource": "fresh_remotion_renderStill_of_timeline",
+  "timelineRelPath": "schema/dummy_timeline.json",
+  "provenance": {
+    "gitHead": "3715a5723f7827a2a89803e84127b03fb79136ae",
+    "gitDirty": false,
+    "sourceTreeSha256": "a8537d8562eb37d288a9285e55dac3c5b1bab51465656e4559095e8ebd66aade"
+  },
+  "sampledFrameCount": 61,
+  "sampleStep": 5,
+  "summary": {
+    "frame0LumaVariance": 410.8098519327356,
+    "frame0CaptionOpacity": 0,
+    "minActiveCaptionContrast": 1.9252958040570356,
+    "minInactiveCaptionContrast": 2.1473031385867927,
+    "maxFloorBandingMaxD2": 0.18121078610420227,
+    "maxFloorSeamEdge": 0.06627441640101174,
+    "maxMotionMadPerFrame": 0.04195884882948048,
+    "unmarkedMotionSpikes": 1
+  },
+  "gateCounts": {
+    "safe_zone": 8,
+    "device_edge_clipping": 61,
+    "frame0_hook_missing": 1,
+    "caption_wcag_contrast_active": 2,
+    "caption_wcag_contrast_inactive": 2,
+    "floor_banding": 13,
+    "card_device_overlap": 55,
+    "screen_text_size": 30,
+    "unmarked_motion_spike": 1
+  },
+  "violations": [
+    {
+      "layer": "layout",
+      "gate": "safe_zone",
+      "frame": 0,
+      "beatId": 1,
+      "detail": "rect=[48,1406,920,1500] outside safe_zone=[48,180,920,1480] (REMOTES READY\n40+ cloud backends unified in one binary\n42 Pr)"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 0,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-287,560,1211,1519]"
+    },
+    {
+      "layer": "pixel",
+      "gate": "frame0_hook_missing",
+      "frame": 0,
+      "beatId": 1,
+      "detail": "frame 0 hook caption opacity=0.00 (< 0.85)"
+    },
+    {
+      "layer": "layout",
+      "gate": "safe_zone",
+      "frame": 5,
+      "beatId": 1,
+      "detail": "rect=[48,1406,920,1500] outside safe_zone=[48,180,920,1480] (REMOTES READY\n40+ cloud backends unified in one binary\n42 Pr)"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 5,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-282,554,1220,1525]"
+    },
+    {
+      "layer": "pixel",
+      "gate": "caption_wcag_contrast_active",
+      "frame": 5,
+      "beatId": 1,
+      "detail": "activeContrast=1.98 (worst=rendered-p98, bgLum=0.0033) < 4.5"
+    },
+    {
+      "layer": "pixel",
+      "gate": "caption_wcag_contrast_inactive",
+      "frame": 5,
+      "beatId": 1,
+      "detail": "inactiveContrast=2.15 (worst=rgb(100, 116, 139)@opacity=0.37, bgLum=0.0033) < 3"
+    },
+    {
+      "layer": "pixel",
+      "gate": "floor_banding",
+      "frame": 5,
+      "beatId": 1,
+      "detail": "low-pass floor banding B_max=0.1812 > 0.14"
+    },
+    {
+      "layer": "layout",
+      "gate": "safe_zone",
+      "frame": 10,
+      "beatId": 1,
+      "detail": "rect=[48,1406,920,1500] outside safe_zone=[48,180,920,1480] (REMOTES READY\n40+ cloud backends unified in one binary\n42 Pr)"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 10,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-274,547,1231,1532]"
+    },
+    {
+      "layer": "layout",
+      "gate": "safe_zone",
+      "frame": 15,
+      "beatId": 1,
+      "detail": "rect=[48,1401,920,1495] outside safe_zone=[48,180,920,1480] (REMOTES READY\n40+ cloud backends unified in one binary\n42 Pr)"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 15,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-266,542,1238,1537]"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 15,
+      "beatId": 1,
+      "detail": "notificationCard [48,1401,920,1495] intersects deviceRect [-266,542,1238,1537]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 20,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-261,538,1241,1540]"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 20,
+      "beatId": 1,
+      "detail": "notificationCard [48,1387,920,1481] intersects deviceRect [-261,538,1241,1540]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 25,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-258,536,1243,1540]"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 25,
+      "beatId": 1,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-258,536,1243,1540]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 30,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-256,534,1244,1540]"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 30,
+      "beatId": 1,
+      "detail": "notificationCard [48,1376,920,1470] intersects deviceRect [-256,534,1244,1540]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 35,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-255,533,1245,1540]"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 35,
+      "beatId": 1,
+      "detail": "notificationCard [48,1377,920,1471] intersects deviceRect [-255,533,1245,1540]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 40,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-255,532,1245,1539]"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 40,
+      "beatId": 1,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-255,532,1245,1539]"
+    },
+    {
+      "layer": "pixel",
+      "gate": "floor_banding",
+      "frame": 40,
+      "beatId": 1,
+      "detail": "low-pass floor banding B_max=0.1663 > 0.14"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 45,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-255,531,1245,1539]"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 45,
+      "beatId": 1,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-255,531,1245,1539]"
+    },
+    {
+      "layer": "pixel",
+      "gate": "floor_banding",
+      "frame": 45,
+      "beatId": 1,
+      "detail": "low-pass floor banding B_max=0.1557 > 0.14"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 50,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-255,531,1245,1538]"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 50,
+      "beatId": 1,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-255,531,1245,1538]"
+    },
+    {
+      "layer": "pixel",
+      "gate": "floor_banding",
+      "frame": 50,
+      "beatId": 1,
+      "detail": "low-pass floor banding B_max=0.1540 > 0.14"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 55,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-255,531,1245,1538]"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 55,
+      "beatId": 1,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-255,531,1245,1538]"
+    },
+    {
+      "layer": "pixel",
+      "gate": "floor_banding",
+      "frame": 55,
+      "beatId": 1,
+      "detail": "low-pass floor banding B_max=0.1540 > 0.14"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 60,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-255,530,1245,1538]"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 60,
+      "beatId": 1,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-255,530,1245,1538]"
+    },
+    {
+      "layer": "pixel",
+      "gate": "floor_banding",
+      "frame": 60,
+      "beatId": 1,
+      "detail": "low-pass floor banding B_max=0.1524 > 0.14"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 65,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-255,530,1245,1537]"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 65,
+      "beatId": 1,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-255,530,1245,1537]"
+    },
+    {
+      "layer": "pixel",
+      "gate": "floor_banding",
+      "frame": 65,
+      "beatId": 1,
+      "detail": "low-pass floor banding B_max=0.1524 > 0.14"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 70,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-255,530,1245,1537]"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 70,
+      "beatId": 1,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-255,530,1245,1537]"
+    },
+    {
+      "layer": "pixel",
+      "gate": "floor_banding",
+      "frame": 70,
+      "beatId": 1,
+      "detail": "low-pass floor banding B_max=0.1524 > 0.14"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 75,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-255,530,1245,1538]"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 75,
+      "beatId": 1,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-255,530,1245,1538]"
+    },
+    {
+      "layer": "pixel",
+      "gate": "floor_banding",
+      "frame": 75,
+      "beatId": 1,
+      "detail": "low-pass floor banding B_max=0.1524 > 0.14"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 80,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-255,531,1245,1538]"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 80,
+      "beatId": 1,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-255,531,1245,1538]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 85,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-255,531,1245,1538]"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 85,
+      "beatId": 1,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-255,531,1245,1538]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 90,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-255,531,1245,1539]"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 90,
+      "beatId": 1,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-255,531,1245,1539]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 95,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-255,532,1245,1540]"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 95,
+      "beatId": 1,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-255,532,1245,1540]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 100,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-255,533,1245,1540]"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 100,
+      "beatId": 1,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-255,533,1245,1540]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 105,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-255,533,1245,1541]"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 105,
+      "beatId": 1,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-255,533,1245,1541]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 110,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-255,534,1245,1542]"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 110,
+      "beatId": 1,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-255,534,1245,1542]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 115,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-254,535,1245,1543]"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 115,
+      "beatId": 1,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-254,535,1245,1543]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 120,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-254,536,1245,1544]"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 120,
+      "beatId": 1,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-254,536,1245,1544]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 125,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-254,537,1245,1546]"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 125,
+      "beatId": 1,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-254,537,1245,1546]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 130,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-254,538,1245,1547]"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 130,
+      "beatId": 1,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-254,538,1245,1547]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 135,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-254,539,1245,1548]"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 135,
+      "beatId": 1,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-254,539,1245,1548]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 140,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-254,540,1245,1549]"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 140,
+      "beatId": 1,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-254,540,1245,1549]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 145,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-254,541,1245,1551]"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 145,
+      "beatId": 1,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-254,541,1245,1551]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 149,
+      "beatId": 1,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-254,542,1244,1552]"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 149,
+      "beatId": 1,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-254,542,1244,1552]"
+    },
+    {
+      "layer": "layout",
+      "gate": "safe_zone",
+      "frame": 150,
+      "beatId": 2,
+      "detail": "rect=[48,1406,920,1500] outside safe_zone=[48,180,920,1480] (Direct Transfer Complete\n48.2 GB synced at 846.5 MB/s (MD5 O)"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 150,
+      "beatId": 2,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-274,552,1230,1538]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "screen_text_size",
+      "frame": 150,
+      "beatId": 2,
+      "detail": "effective terminal text height 14.0px < 28.0px"
+    },
+    {
+      "layer": "pixel",
+      "gate": "floor_banding",
+      "frame": 150,
+      "beatId": 2,
+      "detail": "low-pass floor banding B_max=0.1453 > 0.14"
+    },
+    {
+      "layer": "pixel",
+      "gate": "unmarked_motion_spike",
+      "frame": 150,
+      "beatId": 2,
+      "detail": "delta 0.0420/frame (149->150) > budget 0.008 with no declared transition"
+    },
+    {
+      "layer": "layout",
+      "gate": "safe_zone",
+      "frame": 155,
+      "beatId": 2,
+      "detail": "rect=[48,1406,920,1500] outside safe_zone=[48,180,920,1480] (Direct Transfer Complete\n48.2 GB synced at 846.5 MB/s (MD5 O)"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 155,
+      "beatId": 2,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-251,548,1236,1545]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "screen_text_size",
+      "frame": 155,
+      "beatId": 2,
+      "detail": "effective terminal text height 14.0px < 28.0px"
+    },
+    {
+      "layer": "pixel",
+      "gate": "caption_wcag_contrast_active",
+      "frame": 155,
+      "beatId": 2,
+      "detail": "activeContrast=1.93 (worst=rendered-p98, bgLum=0.0033) < 4.5"
+    },
+    {
+      "layer": "pixel",
+      "gate": "caption_wcag_contrast_inactive",
+      "frame": 155,
+      "beatId": 2,
+      "detail": "inactiveContrast=2.15 (worst=rgb(100, 116, 139)@opacity=0.37, bgLum=0.0033) < 3"
+    },
+    {
+      "layer": "layout",
+      "gate": "safe_zone",
+      "frame": 160,
+      "beatId": 2,
+      "detail": "rect=[48,1406,920,1500] outside safe_zone=[48,180,920,1480] (Direct Transfer Complete\n48.2 GB synced at 846.5 MB/s (MD5 O)"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 160,
+      "beatId": 2,
+      "detail": "7/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-209,541,1239,1552]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "screen_text_size",
+      "frame": 160,
+      "beatId": 2,
+      "detail": "effective terminal text height 14.0px < 28.0px"
+    },
+    {
+      "layer": "layout",
+      "gate": "safe_zone",
+      "frame": 165,
+      "beatId": 2,
+      "detail": "rect=[48,1401,920,1495] outside safe_zone=[48,180,920,1480] (Direct Transfer Complete\n48.2 GB synced at 846.5 MB/s (MD5 O)"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 165,
+      "beatId": 2,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-173,536,1236,1555]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "screen_text_size",
+      "frame": 165,
+      "beatId": 2,
+      "detail": "effective terminal text height 14.0px < 28.0px"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 165,
+      "beatId": 2,
+      "detail": "notificationCard [48,1401,920,1495] intersects deviceRect [-173,536,1236,1555]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 170,
+      "beatId": 2,
+      "detail": "6/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-159,532,1242,1561]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "screen_text_size",
+      "frame": 170,
+      "beatId": 2,
+      "detail": "effective terminal text height 14.0px < 28.0px"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 170,
+      "beatId": 2,
+      "detail": "notificationCard [48,1387,920,1481] intersects deviceRect [-159,532,1242,1561]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 175,
+      "beatId": 2,
+      "detail": "7/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-175,528,1270,1575]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "screen_text_size",
+      "frame": 175,
+      "beatId": 2,
+      "detail": "effective terminal text height 14.2px < 28.0px"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 175,
+      "beatId": 2,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-175,528,1270,1575]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 180,
+      "beatId": 2,
+      "detail": "7/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-183,526,1284,1582]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "screen_text_size",
+      "frame": 180,
+      "beatId": 2,
+      "detail": "effective terminal text height 14.4px < 28.0px"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 180,
+      "beatId": 2,
+      "detail": "notificationCard [48,1376,920,1470] intersects deviceRect [-183,526,1284,1582]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 185,
+      "beatId": 2,
+      "detail": "8/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-187,525,1291,1586]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "screen_text_size",
+      "frame": 185,
+      "beatId": 2,
+      "detail": "effective terminal text height 14.4px < 28.0px"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 185,
+      "beatId": 2,
+      "detail": "notificationCard [48,1377,920,1471] intersects deviceRect [-187,525,1291,1586]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 190,
+      "beatId": 2,
+      "detail": "8/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-189,525,1295,1588]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "screen_text_size",
+      "frame": 190,
+      "beatId": 2,
+      "detail": "effective terminal text height 14.4px < 28.0px"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 190,
+      "beatId": 2,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-189,525,1295,1588]"
+    },
+    {
+      "layer": "pixel",
+      "gate": "floor_banding",
+      "frame": 190,
+      "beatId": 2,
+      "detail": "low-pass floor banding B_max=0.1453 > 0.14"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 195,
+      "beatId": 2,
+      "detail": "8/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-190,524,1296,1589]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "screen_text_size",
+      "frame": 195,
+      "beatId": 2,
+      "detail": "effective terminal text height 14.5px < 28.0px"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 195,
+      "beatId": 2,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-190,524,1296,1589]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 200,
+      "beatId": 2,
+      "detail": "8/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-190,524,1297,1590]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "screen_text_size",
+      "frame": 200,
+      "beatId": 2,
+      "detail": "effective terminal text height 14.5px < 28.0px"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 200,
+      "beatId": 2,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-190,524,1297,1590]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 205,
+      "beatId": 2,
+      "detail": "8/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-191,524,1297,1590]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "screen_text_size",
+      "frame": 205,
+      "beatId": 2,
+      "detail": "effective terminal text height 14.5px < 28.0px"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 205,
+      "beatId": 2,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-191,524,1297,1590]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 210,
+      "beatId": 2,
+      "detail": "8/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-191,524,1298,1590]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "screen_text_size",
+      "frame": 210,
+      "beatId": 2,
+      "detail": "effective terminal text height 14.5px < 28.0px"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 210,
+      "beatId": 2,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-191,524,1298,1590]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 215,
+      "beatId": 2,
+      "detail": "8/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-191,524,1298,1590]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "screen_text_size",
+      "frame": 215,
+      "beatId": 2,
+      "detail": "effective terminal text height 14.5px < 28.0px"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 215,
+      "beatId": 2,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-191,524,1298,1590]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 220,
+      "beatId": 2,
+      "detail": "8/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-191,523,1298,1589]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "screen_text_size",
+      "frame": 220,
+      "beatId": 2,
+      "detail": "effective terminal text height 14.5px < 28.0px"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 220,
+      "beatId": 2,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-191,523,1298,1589]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 225,
+      "beatId": 2,
+      "detail": "8/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-191,523,1298,1589]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "screen_text_size",
+      "frame": 225,
+      "beatId": 2,
+      "detail": "effective terminal text height 14.5px < 28.0px"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 225,
+      "beatId": 2,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-191,523,1298,1589]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 230,
+      "beatId": 2,
+      "detail": "8/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-191,522,1298,1588]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "screen_text_size",
+      "frame": 230,
+      "beatId": 2,
+      "detail": "effective terminal text height 14.5px < 28.0px"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 230,
+      "beatId": 2,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-191,522,1298,1588]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 235,
+      "beatId": 2,
+      "detail": "8/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-191,522,1298,1587]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "screen_text_size",
+      "frame": 235,
+      "beatId": 2,
+      "detail": "effective terminal text height 14.5px < 28.0px"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 235,
+      "beatId": 2,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-191,522,1298,1587]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 240,
+      "beatId": 2,
+      "detail": "8/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-191,521,1298,1586]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "screen_text_size",
+      "frame": 240,
+      "beatId": 2,
+      "detail": "effective terminal text height 14.5px < 28.0px"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 240,
+      "beatId": 2,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-191,521,1298,1586]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 245,
+      "beatId": 2,
+      "detail": "8/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-191,520,1298,1585]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "screen_text_size",
+      "frame": 245,
+      "beatId": 2,
+      "detail": "effective terminal text height 14.5px < 28.0px"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 245,
+      "beatId": 2,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-191,520,1298,1585]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 250,
+      "beatId": 2,
+      "detail": "8/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-191,519,1298,1584]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "screen_text_size",
+      "frame": 250,
+      "beatId": 2,
+      "detail": "effective terminal text height 14.5px < 28.0px"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 250,
+      "beatId": 2,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-191,519,1298,1584]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 255,
+      "beatId": 2,
+      "detail": "8/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-191,518,1298,1583]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "screen_text_size",
+      "frame": 255,
+      "beatId": 2,
+      "detail": "effective terminal text height 14.5px < 28.0px"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 255,
+      "beatId": 2,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-191,518,1298,1583]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 260,
+      "beatId": 2,
+      "detail": "8/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-191,517,1298,1581]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "screen_text_size",
+      "frame": 260,
+      "beatId": 2,
+      "detail": "effective terminal text height 14.5px < 28.0px"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 260,
+      "beatId": 2,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-191,517,1298,1581]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 265,
+      "beatId": 2,
+      "detail": "8/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-191,516,1298,1580]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "screen_text_size",
+      "frame": 265,
+      "beatId": 2,
+      "detail": "effective terminal text height 14.5px < 28.0px"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 265,
+      "beatId": 2,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-191,516,1298,1580]"
+    },
+    {
+      "layer": "pixel",
+      "gate": "floor_banding",
+      "frame": 265,
+      "beatId": 2,
+      "detail": "low-pass floor banding B_max=0.1453 > 0.14"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 270,
+      "beatId": 2,
+      "detail": "8/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-191,515,1298,1579]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "screen_text_size",
+      "frame": 270,
+      "beatId": 2,
+      "detail": "effective terminal text height 14.5px < 28.0px"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 270,
+      "beatId": 2,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-191,515,1298,1579]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 275,
+      "beatId": 2,
+      "detail": "8/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-191,513,1298,1577]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "screen_text_size",
+      "frame": 275,
+      "beatId": 2,
+      "detail": "effective terminal text height 14.5px < 28.0px"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 275,
+      "beatId": 2,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-191,513,1298,1577]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 280,
+      "beatId": 2,
+      "detail": "8/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-191,512,1298,1576]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "screen_text_size",
+      "frame": 280,
+      "beatId": 2,
+      "detail": "effective terminal text height 14.5px < 28.0px"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 280,
+      "beatId": 2,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-191,512,1298,1576]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 285,
+      "beatId": 2,
+      "detail": "8/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-192,511,1298,1575]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "screen_text_size",
+      "frame": 285,
+      "beatId": 2,
+      "detail": "effective terminal text height 14.5px < 28.0px"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 285,
+      "beatId": 2,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-192,511,1298,1575]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 290,
+      "beatId": 2,
+      "detail": "8/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-192,510,1299,1574]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "screen_text_size",
+      "frame": 290,
+      "beatId": 2,
+      "detail": "effective terminal text height 14.5px < 28.0px"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 290,
+      "beatId": 2,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-192,510,1299,1574]"
+    },
+    {
+      "layer": "pixel",
+      "gate": "floor_banding",
+      "frame": 290,
+      "beatId": 2,
+      "detail": "low-pass floor banding B_max=0.1423 > 0.14"
+    },
+    {
+      "layer": "geometry",
+      "gate": "device_edge_clipping",
+      "frame": 295,
+      "beatId": 2,
+      "detail": "8/8 Box3 corners outside [16..1064]x[16..1904], deviceRect=[-192,509,1299,1573]"
+    },
+    {
+      "layer": "geometry",
+      "gate": "screen_text_size",
+      "frame": 295,
+      "beatId": 2,
+      "detail": "effective terminal text height 14.5px < 28.0px"
+    },
+    {
+      "layer": "layout",
+      "gate": "card_device_overlap",
+      "frame": 295,
+      "beatId": 2,
+      "detail": "notificationCard [48,1378,920,1472] intersects deviceRect [-192,509,1299,1573]"
+    }
+  ],
+  "advisoryVlm": {
+    "advisoryOnly": true,
+    "status": "not_yet_implemented",
+    "promptVersion": "rubric-v1.0",
+    "provider": "none",
+    "model": "gpt-4o-mini",
+    "scores": []
+  }
+}
