@@ -1,0 +1,8 @@
+output/*.mp4
+output/*.png
+output/*.jpg
+artifacts/*.mp3
+artifacts/*.vtt
+artifacts/concat.txt
+__pycache__/
+*.pyc
