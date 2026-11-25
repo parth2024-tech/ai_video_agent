@@ -146,10 +146,10 @@ def _heuristic_tutorial_windows(
             transcript[last_idx].end,
             duration_sec,
             min_span=0.8,
-            max_span=30.0,
+            max_span=90.0,
         )
     else:
-        setup_win = _clamp_window(duration_sec * 0.25, duration_sec * 0.7, duration_sec, 0.8, 30.0)
+        setup_win = _clamp_window(duration_sec * 0.25, duration_sec * 0.75, duration_sec, 0.8, 90.0)
 
     if after_segs:
         last_after = after_segs[-1]
@@ -235,7 +235,7 @@ Ensure 0.5 <= (after_preview[1] - after_preview[0]) <= 15.0."""
         )
         return TutorialWindows(
             before_preview=clamped_before,
-            parameter_setup=_clamp_window(float(ps[0]), float(ps[1]), duration_sec, 0.8, 45.0),
+            parameter_setup=_clamp_window(float(ps[0]), float(ps[1]), duration_sec, 0.8, 90.0),
             after_preview=_clamp_window(float(ap[0]), float(ap[1]), duration_sec, 0.5, 15.0),
             fps_hint=fps if 10.0 <= fps <= 240.0 else 30.0,
         )
@@ -318,9 +318,10 @@ def extract_ui_keyframes(
         ts = round(start_sec + pts_offsets[idx], 3) if idx < len(pts_offsets) else round(start_sec + span * 0.5, 3)
         samples.append(KeyframeSample(path=jpg, timestamp_sec=ts, source_tag=f"{tag_prefix}_scene"))
 
-    # Static UI parameter explanations may yield < 2 scene cuts; supplement deterministically
-    if len(samples) < 2:
-        fallback_ratios = [0.2, 0.55, 0.85]
+    # Ensure late-window parameter UI states are sampled even if scene diffs cluster early
+    if len(samples) < 2 or max(s.timestamp_sec for s in samples) < start_sec + span * 0.55:
+        fallback_ratios = [0.2, 0.55, 0.85] if len(samples) < 2 else [0.58, 0.88]
+        samples = samples[: max(0, max_frames - len(fallback_ratios))]
         for f_idx, ratio in enumerate(fallback_ratios):
             if len(samples) >= max_frames:
                 break

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import shutil
 import subprocess
 from pathlib import Path
@@ -81,6 +82,9 @@ def download_tutorial_video(source_url: str, out_video: Path) -> Path:
             shutil.copy2(local_candidate, out_video)
         return out_video
 
+    if out_video.is_file() and out_video.stat().st_size > 10_000:
+        return out_video
+
     yt_dlp = shutil.which("yt-dlp")
     if not yt_dlp:
         raise RuntimeError("yt-dlp is required to ingest remote tutorial URLs.")
@@ -89,7 +93,7 @@ def download_tutorial_video(source_url: str, out_video: Path) -> Path:
         [
             yt_dlp,
             "-f",
-            "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080][ext=mp4]/mp4",
+            "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]/best",
             "--merge-output-format",
             "mp4",
             "--no-playlist",
@@ -145,39 +149,47 @@ def transcribe_audio_whisper(
     else:
         attempts = [(device, "int8")]
 
-    model: Any = None
     last_exc: Optional[Exception] = None
     for dev, compute in attempts:
+        model: Any = None
         try:
             model = WhisperModel(model_size, device=dev, compute_type=compute)
-            break
+            segments_iter, _ = model.transcribe(str(audio_path), word_timestamps=True)
+            out: list[TranscriptSegment] = []
+            for seg in segments_iter:
+                words = [
+                    TranscriptWord(
+                        word=str(w.word).strip(),
+                        start=round(float(w.start), 2),
+                        end=round(float(w.end), 2),
+                    )
+                    for w in (getattr(seg, "words", None) or [])
+                    if str(getattr(w, "word", "")).strip()
+                ]
+                out.append(
+                    TranscriptSegment(
+                        start=round(float(seg.start), 2),
+                        end=round(float(seg.end), 2),
+                        text=str(seg.text).strip(),
+                        words=words,
+                    )
+                )
+            return out
         except Exception as exc:
             last_exc = exc
-            model = None
-    if model is None:
-        raise RuntimeError(f"Failed to initialize faster-whisper ({model_size}): {last_exc}")
+        finally:
+            if model is not None:
+                del model
+                gc.collect()
+                try:
+                    import torch
 
-    segments_iter, _ = model.transcribe(str(audio_path), word_timestamps=True)
-    out: list[TranscriptSegment] = []
-    for seg in segments_iter:
-        words = [
-            TranscriptWord(
-                word=str(w.word).strip(),
-                start=round(float(w.start), 2),
-                end=round(float(w.end), 2),
-            )
-            for w in (getattr(seg, "words", None) or [])
-            if str(getattr(w, "word", "")).strip()
-        ]
-        out.append(
-            TranscriptSegment(
-                start=round(float(seg.start), 2),
-                end=round(float(seg.end), 2),
-                text=str(seg.text).strip(),
-                words=words,
-            )
-        )
-    return out
+                    if torch.cuda.is_available():
+                        torch.cuda.empty_cache()
+                except Exception:
+                    pass
+
+    raise RuntimeError(f"Failed faster-whisper transcription ({model_size}): {last_exc}")
 
 
 def ingest_tutorial(

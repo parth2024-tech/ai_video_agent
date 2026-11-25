@@ -104,12 +104,15 @@ def deconstruct_tutorial(
 
     print("🎞️  [3/5] Extracting UI keyframes & audio SFX transients...", flush=True)
     kf_dir = work_dir / "keyframes"
+    if kf_dir.is_dir():
+        for old_jpg in kf_dir.glob("*.jpg"):
+            old_jpg.unlink()
     setup_kfs = extract_ui_keyframes(
         ingest.video_path,
         windows.parameter_setup[0],
         windows.parameter_setup[1],
         kf_dir,
-        scene_threshold=0.12,
+        scene_threshold=0.04,
         max_frames=6,
         tag_prefix="setup",
     )
@@ -118,7 +121,7 @@ def deconstruct_tutorial(
         windows.after_preview[0],
         windows.after_preview[1],
         kf_dir,
-        scene_threshold=0.10,
+        scene_threshold=0.04,
         max_frames=3,
         tag_prefix="after",
     )
@@ -135,6 +138,7 @@ def deconstruct_tutorial(
     )
 
     print("🧠 [4/5] Compiling EditingSkill via VLM + validating deterministic gate...", flush=True)
+    compile_warnings: list[str] = []
     skill, provider, clip_path = compile_skill_with_vlm(
         source_url=source_url,
         windows=windows,
@@ -146,6 +150,7 @@ def deconstruct_tutorial(
         reference_out_dir=out_dir,
         max_video_sec=ingest.duration_sec,
         vlm_fn=vlm_fn,
+        warnings_out=compile_warnings,
     )
 
     print(f"💾 [5/5] Writing verified skill '{skill.skill_id}'...", flush=True)
@@ -165,6 +170,7 @@ def deconstruct_tutorial(
                 "provider": provider,
                 "source_url": source_url,
                 "fps_assumed": fps_assumed,
+                "warnings": compile_warnings,
                 "windows": windows.model_dump(),
                 "keyframes": [
                     {"path": str(k.path), "timestamp_sec": k.timestamp_sec, "tag": k.source_tag}
