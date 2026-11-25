@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { parseEditingSkill } from "../src/skills/skillSchema";
 import {
+  clampStageMotionState,
   evaluateSkillMotion,
   parseEasingFunction,
   resolveAudioSchedule,
@@ -207,4 +208,32 @@ test("resolveAudioSchedule suppresses whoosh/hit cues within +/-200ms of existin
   const deduped = resolveAudioSchedule(skill, 30, 15, [0]);
   assert.equal(deduped.length, 1);
   assert.equal(deduped[0].sfx_type, "pop");
+});
+
+test("clampStageMotionState enforces >= 0.85 scale floor and +/-64px pan limits for full stages", () => {
+  const shrunk = clampStageMotionState({
+    scale: 0.5,
+    x: 360,
+    y: -360,
+    rotation: 0,
+    opacity: 1,
+    blur_px: 0,
+    crop_y: 0,
+  });
+  assert.equal(shrunk.scale, 0.85);
+  assert.equal(shrunk.x, 64);
+  assert.equal(shrunk.y, -64);
+
+  const zoomed = clampStageMotionState({
+    scale: 2.5,
+    x: -120,
+    y: 120,
+    rotation: 0,
+    opacity: 1,
+    blur_px: 0,
+    crop_y: 0,
+  });
+  assert.equal(zoomed.scale, 1.25);
+  assert.equal(zoomed.x, -64);
+  assert.equal(zoomed.y, 64);
 });

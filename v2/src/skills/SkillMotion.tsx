@@ -1,11 +1,16 @@
 import React from "react";
 import { useCurrentFrame, useVideoConfig } from "remotion";
 import type { EditingSkill } from "./skillSchema";
-import { evaluateSkillMotion, resolveAudioSchedule } from "./skillMotionMath";
+import {
+  clampStageMotionState,
+  evaluateSkillMotion,
+  resolveAudioSchedule,
+} from "./skillMotionMath";
 
 export type SkillMotionProps = {
   skill: EditingSkill;
   triggerFrame?: number;
+  stageMode?: boolean;
   children: React.ReactNode;
 };
 
@@ -16,11 +21,13 @@ export type SkillMotionProps = {
 export const SkillMotion: React.FC<SkillMotionProps> = ({
   skill,
   triggerFrame = 0,
+  stageMode = false,
   children,
 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
-  const state = evaluateSkillMotion(skill, frame, fps, triggerFrame);
+  const rawState = evaluateSkillMotion(skill, frame, fps, triggerFrame);
+  const state = stageMode ? clampStageMotionState(rawState) : rawState;
   const cues = resolveAudioSchedule(skill, fps, triggerFrame);
 
   const transformCss = [
@@ -37,10 +44,14 @@ export const SkillMotion: React.FC<SkillMotionProps> = ({
     <div
       data-skill-id={skill.skill_id}
       data-skill-scale={state.scale.toFixed(3)}
+      data-skill-stage-mode={stageMode ? "true" : "false"}
       data-skill-audio-cues={JSON.stringify(cues.map((c) => ({ sfx: c.sfx_type, fromFrame: c.fromFrame })))}
       style={{
         width: "100%",
         height: "100%",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
         transform: transformCss,
         transformOrigin: "center center",
         opacity: state.opacity,

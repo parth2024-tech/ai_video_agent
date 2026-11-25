@@ -128,6 +128,25 @@ export function evaluateSkillMotion(
   return state;
 }
 
+/**
+ * Clamp evaluated skill motion when wrapping full-bleed TechReelV2 stage compositions
+ * so extreme tutorial values (e.g. 0.5x scale-down or +-360px pan) never clip captions
+ * or leave large empty gutters. Standalone SkillPreview leaves values unclamped.
+ */
+export function clampStageMotionState(
+  state: EvaluatedMotionState,
+  minScale: number = 0.85,
+  maxScale: number = 1.25,
+  maxTranslatePx: number = 64,
+): EvaluatedMotionState {
+  return {
+    ...state,
+    scale: Math.min(maxScale, Math.max(minScale, state.scale)),
+    x: Math.min(maxTranslatePx, Math.max(-maxTranslatePx, state.x)),
+    y: Math.min(maxTranslatePx, Math.max(-maxTranslatePx, state.y)),
+  };
+}
+
 /** Map audio_cues sfx_type values to existing WAV stems under v2/assets/sfx/. */
 export const SFX_ASSET_MAP: Record<
   Exclude<EditingSkill["audio_cues"][number]["sfx_type"], "none">,

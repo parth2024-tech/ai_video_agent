@@ -40,7 +40,7 @@ from v2.skills_compiler.skill_retriever import (
     load_compiled_skills,
 )
 
-DIRECTOR_SPEC_VERSION = "director-agent-v17"
+DIRECTOR_SPEC_VERSION = "director-agent-v18"
 
 DEFAULT_ACCENTS = ["#00F0FF", "#10B981", "#38BDF8", "#FB7185", "#FBBF24", "#22D3EE"]
 BANNED_PURPLE_HEX = {"#6366F1", "#7C3AED", "#8B5CF6", "#A855F7", "#9333EA", "#4F46E5"}
@@ -125,7 +125,7 @@ def _ephemeral_ollama_server(explicit_url: Optional[str] = None) -> Iterator[str
 
 
 def _pick_ollama_model(base_url: str) -> str:
-    preferred = ["qwen2.5", "qwen3:4b-fast", "llama3.2", "llama3.1:8b", "qwen3"]
+    preferred = ["qwen2.5:", "qwen2.5-coder", "qwen3:4b-fast", "llama3.2", "llama3.1:8b", "qwen3"]
     resp = httpx.get(f"{base_url}/api/tags", timeout=5.0)
     resp.raise_for_status()
     models = [m.get("name", "") for m in resp.json().get("models", []) if m.get("name")]
@@ -134,11 +134,13 @@ def _pick_ollama_model(base_url: str) -> str:
     override = os.environ.get("OLLAMA_MODEL")
     if override and override in models:
         return override
+    # Skip vision-only (vl) and embedding models for structured text/JSON planning when text models exist
+    text_models = [m for m in models if "vl" not in m.lower() and "embed" not in m.lower()] or models
     for pref in preferred:
-        for name in models:
+        for name in text_models:
             if pref in name:
                 return name
-    return models[0]
+    return text_models[0]
 
 
 def _call_gemini(api_key: str, system_prompt: str, user_prompt: str) -> str:
@@ -225,8 +227,9 @@ def _prioritized_numbers(facts: RepoFacts) -> list[str]:
     unit_re = r"\b\d[\d,]*(?:\.\d+)?\s*(?:ms|s|x|%|k|K|M|GB|MB|KB|TB|GHz|MHz|MB/s|GB/s)\b"
     bench_nums = re.findall(unit_re, " ".join(facts.benchmarks_and_numbers))
     extra_nums = [v for v in facts.verified_numbers if re.match(rf"^{unit_re}$", v.strip())]
+    stars_tok = [facts.stars_display] if facts.stars > 0 and facts.stars_display and facts.stars_display != "0" else []
     out: list[str] = []
-    for tok in ([facts.stars_display] if facts.stars_display else []) + bench_nums + extra_nums:
+    for tok in stars_tok + bench_nums + extra_nums:
         clean = " ".join(tok.split())
         if clean and len(clean) <= 12 and clean not in out:
             out.append(clean)
@@ -238,13 +241,14 @@ def _build_storyboard_patch_prompts(
     draft_beats: list[dict[str, Any]],
     prior_violations: list[str],
 ) -> tuple[str, str]:
-    sys_prompt = """Patch ONLY the failing beats in the existing 6-beat storyboard (JSON only).
+    lang_badge = f"{facts.primary_language} App"
+    sys_prompt = f"""Patch ONLY the failing beats in the existing 6-beat storyboard (JSON only).
 RULES:
 - Beat 1 MUST be 7-10 words.
 - Beats 2..6 MUST be 14-16 everyday spoken words EACH so ALL 6 beats total 80..92 words.
 - Plain spoken English ONLY in display_text: NEVER paste literal shell commands, quotes around CLI pipes, '[', ']', '\\', or '|' in display_text (keep CLI commands solely in "command").
 - Beat 6 MUST end with a closing CTA (Install/Run/Try/Star...).
-- Every number MUST appear verbatim in verified_numbers with units (otherwise use non-numeric text like "Rust SIMD").
+- NEVER invent timing metrics (like "4.2s" or "0.0s") or bare digits ("0", "3", "100")! Use short non-numeric labels like "{lang_badge}" or "{facts.license}" unless an exact number with units exists in VERIFIED_NUMBERS.
 - highlight_phrase MUST be an exact 1-3 word substring inside your edited display_text."""
     compact_beats = [
         {
@@ -253,6 +257,7 @@ RULES:
             "display_text": b.get("display_text"),
             "highlight_phrase": b.get("highlight_phrase"),
             "metric_value": b.get("metric_value"),
+            "skill_id": b.get("skill_id"),
         }
         for i, b in enumerate(draft_beats)
     ]
@@ -263,7 +268,7 @@ RULES:
         f"CLI:{json.dumps(facts.cli_commands[:6])}\n"
         f"ERRORS:\n- " + "\n- ".join(prior_violations[:6]) + "\n"
         'OUTPUT JSON ONLY (rewrite EVERY beat that has errors or <14 words on Beats 2..6 as a 14-16 word two-clause sentence joined by while/so/and): '
-        '{"patches":[{"id":3,"display_text":"It searches large trees cleanly while skipping build outputs so your results appear almost immediately.","highlight_phrase":"skipping build outputs","metric_value":"Rust SIMD"}]}'
+        f'{{"patches":[{{"id":3,"display_text":"{facts.repo_name} organizes complex workflows into clear steps while keeping everything easy to use daily.","highlight_phrase":"clear steps","metric_value":"{lang_badge}"}}]}}'
     )
     return sys_prompt, usr_prompt
 
@@ -282,31 +287,33 @@ RULES:
 2) Shot mix: Beat 1 shot_type="kinetic_hook"/HERO_ISOMETRIC; Beat 2 shot_type="flow_diagram"/SCREEN_FOCUS; Beat 3 KEYBOARD_MACRO, Beat 4 SCREEN_FOCUS, Beat 5 HERO_ISOMETRIC, Beat 6 WIDE_DESK (all laptop_3d).
 3) SEMANTIC + COMMAND GROUNDING:
    - Every command MUST come verbatim from cli_commands (or documented binary+flags) AND match what that beat's display_text talks about (e.g. if narration says "--json", command MUST have "--json").
-   - Every number MUST appear verbatim in verified_numbers with units (e.g. "61.5k" ONLY if present in verified_numbers; NEVER guess unverified speeds/times like "0.082s", "0.1s", "8", or "5.2"). Otherwise use non-numeric labels ("Rust CLI", "Git Aware").
+   - Every number MUST appear verbatim in verified_numbers with units (otherwise use non-numeric labels like "Next.js CLI", "TypeScript", "Local First" — NEVER invent timings like "4.2s" or bare digits like "0", "3", "100").
 4) highlight_phrase MUST be an exact 1-3 word substring inside display_text. Never use purple hex colors.
 5) SKILL RESTRAINT: Optional "skill_id" (null or a skill_id from AVAILABLE_SKILLS) on AT MOST 2-3 hero beats where trigger_condition fits and duration_ms fits beat duration; NEVER reuse the same skill_id within 2 consecutive beats."""
 
     skills_catalog = format_skills_for_director(load_compiled_skills())
+    pri_nums = _prioritized_numbers(facts)
+    badge_1 = pri_nums[0] if pri_nums else f"{facts.primary_language} App"
 
     compact_facts = {
         "repo": facts.repo_name,
         "tagline": facts.tagline[:140],
-        "stars": facts.stars_display,
+        "stars": facts.stars_display if facts.stars > 0 else "New Repo",
         "license": facts.license,
         "lang": facts.primary_language,
         "cli_commands": facts.cli_commands[:10],
         "benchmarks": [b[:100] for b in facts.benchmarks_and_numbers[:4]],
-        "verified_numbers": _prioritized_numbers(facts),
+        "verified_numbers": pri_nums,
         "features": [f[:90] for f in facts.key_features[:5]],
     }
     schema = (
         '{"beats":['
-        '{"id":1,"eyebrow":"01 / HOOK","shot_type":"kinetic_hook","camera_mode":"HERO_ISOMETRIC","accent_color":"#00F0FF",'
-        '"display_text":"Stop wasting time waiting on slow recursive searches.","highlight_phrase":"recursive searches",'
-        f'"command":"{facts.cli_commands[0] if facts.cli_commands else facts.binary_names[0]}","metric_label":"STARS","metric_value":"{facts.stars_display or facts.primary_language}","subtitle":"Fast CLI"}},'
-        '{"id":2,"eyebrow":"02 / PARALLEL","shot_type":"flow_diagram","camera_mode":"SCREEN_FOCUS","accent_color":"#10B981",'
-        '"display_text":"It scans huge codebases in parallel while automatically skipping every file matched by your ignore rules.",'
-        f'"highlight_phrase":"skipping every file","command":"{facts.cli_commands[1] if len(facts.cli_commands) > 1 else facts.binary_names[0]}","metric_label":"ENGINE","metric_value":"{facts.primary_language}","subtitle":"Ignore rules applied"}}'
+        '{"id":1,"eyebrow":"01 / HOOK","shot_type":"kinetic_hook","camera_mode":"HERO_ISOMETRIC","accent_color":"#00F0FF","skill_id":null,'
+        f'"display_text":"Stop guessing how {facts.repo_name} simplifies complex developer workflows daily.","highlight_phrase":"simplifies complex",'
+        f'"command":"{facts.cli_commands[0] if facts.cli_commands else facts.binary_names[0]}","metric_label":"STACK","metric_value":"{badge_1}","subtitle":"Core App"}},'
+        '{"id":2,"eyebrow":"02 / FLOW","shot_type":"flow_diagram","camera_mode":"SCREEN_FOCUS","accent_color":"#10B981","skill_id":null,'
+        f'"display_text":"{facts.repo_name} structures key modules clearly while keeping every developer workflow fast inside your terminal.","highlight_phrase":"structures key modules",'
+        f'"command":"{facts.cli_commands[1] if len(facts.cli_commands) > 1 else facts.binary_names[0]}","metric_label":"ENGINE","metric_value":"{facts.primary_language}","subtitle":"Structured workflow"}}'
         ']}'
     )
     feedback = ""
@@ -370,7 +377,7 @@ RULES:
         "repo": facts.repo_name,
         "lang": facts.primary_language,
         "license": facts.license,
-        "github_stars": facts.stars_display,
+        "github_stars": facts.stars_display if facts.stars > 0 else "Open Source",
         "benchmark_numbers": bench_only,
         "features": [f[:85] for f in facts.key_features[:5]],
     }
@@ -572,7 +579,10 @@ def _precheck_storyboard_beats(raw_beats: list[Any], facts: RepoFacts) -> list[s
         for sf in re.findall(r"(?<!\w)(--[A-Za-z][A-Za-z0-9-]+|-[A-Za-z])\b", dt):
             if sf.lower() not in cmd.lower():
                 issues.append(f"Beat {bid}: display_text cites flag '{sf}', so command ('{cmd}') must include '{sf}'.")
-        for fname, val in (("display_text", dt), ("metric_value", str(rb.get("metric_value") or ""))):
+        mv = str(rb.get("metric_value") or "").strip()
+        if mv and (re.fullmatch(r"\d", mv) or re.fullmatch(r"\d+\.\d+", mv)):
+            issues.append(f"Beat {bid} (metric_value): bare numeric badge '{mv}' lacks unit/context label; use words like '{facts.primary_language}'.")
+        for fname, val in (("display_text", dt), ("metric_value", mv)):
             for m in NUMERIC_CLAIM_RE.finditer(val):
                 if not _number_is_grounded(m.group(1), m.group(2) or "", facts):
                     issues.append(f"Beat {bid} ({fname}): ungrounded number/claim '{m.group(0)}' not found in repo_facts.json.")
@@ -641,6 +651,10 @@ def generate_grounded_script_plan(
                         "display_text must be natural",
                         "display_text):",
                         "display_text cites flag",
+                        "skill_id",
+                        "cooldown",
+                        "restraint",
+                        "exceeds beat duration",
                     )
                 )
                 if need_storyboard:
@@ -667,8 +681,8 @@ def generate_grounded_script_plan(
                                 if isinstance(patch, dict) and patch.get("id") is not None:
                                     pid = int(patch["id"])
                                     if pid in by_id:
-                                        for k in ("display_text", "highlight_phrase", "command", "metric_value", "subtitle", "eyebrow"):
-                                            if patch.get(k):
+                                        for k in ("display_text", "highlight_phrase", "command", "metric_value", "subtitle", "eyebrow", "skill_id"):
+                                            if k in patch and (k == "skill_id" or patch.get(k)):
                                                 by_id[pid][k] = patch[k]
                             storyboard = {"beats": [by_id[k] for k in sorted(by_id)]}
                         else:

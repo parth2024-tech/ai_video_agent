@@ -22,9 +22,11 @@ const MaybeSkillMotion: React.FC<{
   children: React.ReactNode;
 }> = ({ skill, triggerFrame, children }) =>
   skill ? (
-    <SkillMotion skill={skill} triggerFrame={triggerFrame}>
-      {children}
-    </SkillMotion>
+    <div className="flex h-full w-full items-center justify-center overflow-hidden">
+      <SkillMotion skill={skill} triggerFrame={triggerFrame} stageMode>
+        {children}
+      </SkillMotion>
+    </div>
   ) : (
     <>{children}</>
   );
