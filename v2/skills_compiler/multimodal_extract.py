@@ -57,6 +57,8 @@ AFTER_KEYWORDS = (
     "after",
     "preview",
     "play it back",
+    "and now we have",
+    "you have a smooth",
     "let's see what this looks like",
     "let's take a look",
     "here is how it looks",
@@ -83,7 +85,10 @@ OUTRO_PHRASES = (
     "see you in the next",
     "time for stuff coming up",
     "smash the like",
+    "drop a like",
     "like this video",
+    "comments below",
+    "if this helped",
     "sponsor",
     "nordvpn",
     "squarespace",
@@ -136,7 +141,7 @@ def _trailing_outro_start(transcript: list[TranscriptSegment], duration_sec: flo
     for seg in reversed(transcript):
         if _is_outro_or_fluff(seg) and seg.start >= duration_sec * 0.45:
             outro_start = seg.start
-        elif seg.start < outro_start - 2.0:
+        elif seg.end < outro_start - 1.5:
             break
     return outro_start
 
@@ -171,7 +176,7 @@ def _enforce_window_invariants(
             fallback.parameter_setup[1],
             duration_sec,
             min_span=0.8,
-            max_span=180.0,
+            max_span=max(180.0, duration_sec),
         )
 
     # Never allow after_preview to land on an outro/CTA or inside setup when post-setup playback exists
@@ -235,7 +240,7 @@ def _heuristic_tutorial_windows(
             min(transcript[last_idx].end, outro_start - 1.5 if outro_start > 10.0 else duration_sec),
             duration_sec,
             min_span=0.8,
-            max_span=180.0,
+            max_span=max(180.0, duration_sec),
         )
     else:
         setup_win = _clamp_window(duration_sec * 0.25, duration_sec * 0.75, duration_sec, 0.8, 90.0)
@@ -309,8 +314,8 @@ Return ONLY JSON:
 Ensure 0.5 <= (after_preview[1] - after_preview[0]) <= 15.0 and NEVER select outro chatter."""
 
     compact_transcript = [
-        {"s": seg.start, "e": seg.end, "t": seg.text[:160]}
-        for seg in transcript[:80]
+        {"s": seg.start, "e": seg.end, "t": seg.text[:140]}
+        for seg in transcript[:140]
     ]
     user_prompt = (
         f"DURATION_SEC:{round(duration_sec, 2)}\n"
@@ -333,7 +338,7 @@ Ensure 0.5 <= (after_preview[1] - after_preview[0]) <= 15.0 and NEVER select out
         )
         parsed = TutorialWindows(
             before_preview=clamped_before,
-            parameter_setup=_clamp_window(float(ps[0]), float(ps[1]), duration_sec, 0.8, 90.0),
+            parameter_setup=_clamp_window(float(ps[0]), float(ps[1]), duration_sec, 0.8, max(180.0, duration_sec)),
             after_preview=_clamp_window(float(ap[0]), float(ap[1]), duration_sec, 0.5, 15.0),
             fps_hint=fps if 10.0 <= fps <= 240.0 else 30.0,
         )

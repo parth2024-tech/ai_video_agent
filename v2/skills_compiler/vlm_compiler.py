@@ -141,7 +141,7 @@ def _ollama_vlm_chat(
         setup_imgs = [p for p in image_paths if p.name.startswith("setup_")]
         after_imgs = [p for p in image_paths if p.name.startswith("after_")]
         if setup_imgs and after_imgs:
-            chosen = [setup_imgs[len(setup_imgs) // 2], after_imgs[-1]]
+            chosen = [setup_imgs[-1], after_imgs[-1]]
         else:
             chosen = [image_paths[0], image_paths[-1]]
     encoded = [_encode_image_b64(p) for p in chosen]
@@ -155,7 +155,7 @@ def _ollama_vlm_chat(
             {"role": "user", "content": user_prompt, "images": encoded},
         ],
     }
-    resp = httpx.post(f"{base_url}/api/chat", json=payload, timeout=240.0)
+    resp = httpx.post(f"{base_url}/api/chat", json=payload, timeout=420.0)
     resp.raise_for_status()
     msg = resp.json().get("message", {})
     return str(msg.get("content") or msg.get("thinking") or "")
@@ -183,6 +183,11 @@ def _build_compiler_user_prompt(
     fps_assumed: float,
     prior_errors: list[str],
 ) -> str:
+    kept_segs = (
+        filtered_transcript
+        if len(filtered_transcript) <= 55
+        else filtered_transcript[:18] + filtered_transcript[-37:]
+    )
     payload = {
         "source_url": source_url,
         "video_title": video_title,
@@ -190,8 +195,8 @@ def _build_compiler_user_prompt(
         "fps_assumed": fps_assumed,
         "windows": windows.model_dump(),
         "transcript_slice": [
-            {"start": s.start, "end": s.end, "text": s.text}
-            for s in filtered_transcript
+            {"start": s.start, "end": s.end, "text": s.text[:180]}
+            for s in kept_segs
         ],
         "keyframes": [
             {"file": kf.path.name, "timestamp_sec": kf.timestamp_sec, "tag": kf.source_tag}
@@ -230,7 +235,16 @@ def _normalize_compiled_dict(
             break
     normalized["schema_version"] = EDITING_SKILL_SCHEMA_VERSION
     normalized.setdefault("source_url", source_url)
-    if normalized.get("after_window_sec") is None or normalized.get("after_window_sec") == [0.5, 15.0]:
+    raw_after = normalized.get("after_window_sec")
+    keep_vlm_after = (
+        isinstance(raw_after, list)
+        and len(raw_after) == 2
+        and all(isinstance(x, (int, float)) for x in raw_after)
+        and (float(raw_after[1]) - float(raw_after[0])) >= 1.5
+        and float(raw_after[0]) >= float(windows.after_preview[0]) - 2.0
+        and float(raw_after[1]) <= float(windows.after_preview[1]) + 0.5
+    )
+    if not keep_vlm_after:
         normalized["after_window_sec"] = windows.after_preview
     if normalized.get("before_window_sec") is None and windows.before_preview is not None:
         normalized["before_window_sec"] = windows.before_preview
