@@ -153,3 +153,58 @@ test("loadSkillRegistry loads compiled skill directories from v2/skills", () => 
   assert.ok("punch_in_zoom_v1" in registry);
   assert.ok(registry.punch_in_zoom_v1.transforms.length >= 1);
 });
+
+test("evaluateSkillMotion normalizes NLE absolute canvas center coordinates (>=480px) to relative deltas", () => {
+  const nleSkill = makeSkillFixture({
+    transforms: [
+      {
+        property: "x",
+        from_val: 1920,
+        to_val: 1670,
+        delay_ms: 0,
+        duration_ms: 300,
+        easing: "linear",
+      },
+      {
+        property: "x",
+        from_val: 1670,
+        to_val: 1920,
+        delay_ms: 1500,
+        duration_ms: 300,
+        easing: "linear",
+      },
+      {
+        property: "y",
+        from_val: 1080,
+        to_val: 930,
+        delay_ms: 0,
+        duration_ms: 300,
+        easing: "linear",
+      },
+    ],
+  });
+  const start = evaluateSkillMotion(nleSkill, 15, 30, 15);
+  assert.equal(start.x, 0);
+  assert.equal(start.y, 0);
+
+  const midHold = evaluateSkillMotion(nleSkill, 30, 30, 15);
+  assert.equal(midHold.x, -250);
+  assert.equal(midHold.y, -150);
+
+  const returned = evaluateSkillMotion(nleSkill, 80, 30, 15);
+  assert.equal(returned.x, 0);
+});
+
+test("resolveAudioSchedule suppresses whoosh/hit cues within +/-200ms of existing transition SFX", () => {
+  const skill = makeSkillFixture({
+    audio_cues: [
+      { sfx_type: "whoosh", offset_ms: -60, gain_db: -14 },
+      { sfx_type: "hit", offset_ms: 180, gain_db: -12 },
+      { sfx_type: "pop", offset_ms: 140, gain_db: -6 },
+    ],
+  });
+  // Beat already has transition SFX at offset 0ms -> both whoosh (-60ms) and hit (+180ms) sit within +-200ms
+  const deduped = resolveAudioSchedule(skill, 30, 15, [0]);
+  assert.equal(deduped.length, 1);
+  assert.equal(deduped[0].sfx_type, "pop");
+});

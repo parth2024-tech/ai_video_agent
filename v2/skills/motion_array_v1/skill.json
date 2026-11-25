@@ -1,0 +1,55 @@
+{
+  "schema_version": "editing-skill-v1",
+  "skill_id": "motion_array_v1",
+  "name": "Motion Array Effect in Premiere Pro",
+  "category": "motion_graphics",
+  "source_url": "https://www.youtube.com/watch?v=Fl9VztW0A8E",
+  "source_nle": "premiere",
+  "narrative_intent": [
+    "Create a motion array effect to animate text or graphics.",
+    "Use the 'Echo' effect under Video Effects > Distort folder."
+  ],
+  "trigger_condition": "Add an Echo effect and adjust its parameters for desired animation.",
+  "anti_patterns": [
+    "Overuse of the Echo effect without proper adjustment.",
+    "Using a spring easing curve on multiple transforms simultaneously."
+  ],
+  "transforms": [
+    {
+      "property": "scale",
+      "from_val": 1.0,
+      "to_val": 0.5,
+      "delay_ms": 0,
+      "duration_ms": 2778,
+      "easing": "cubic-bezier(0.42, 0, 0.58, 1)"
+    },
+    {
+      "property": "x",
+      "from_val": -360.0,
+      "to_val": 360.0,
+      "delay_ms": 0,
+      "duration_ms": 2778,
+      "easing": "cubic-bezier(0.42, 0, 0.58, 1)"
+    },
+    {
+      "property": "y",
+      "from_val": -360.0,
+      "to_val": 360.0,
+      "delay_ms": 0,
+      "duration_ms": 2778,
+      "easing": "cubic-bezier(0.42, 0, 0.58, 1)"
+    }
+  ],
+  "hold_ms": 0,
+  "audio_cues": [],
+  "before_window_sec": [
+    277.84,
+    281.58
+  ],
+  "after_window_sec": [
+    224.14,
+    233.14
+  ],
+  "compiler_target": "remotion_interpolate",
+  "implementation_notes": "Ensure the playhead is over the final key frame before adjusting parameters to avoid accidental keyframe additions."
+}

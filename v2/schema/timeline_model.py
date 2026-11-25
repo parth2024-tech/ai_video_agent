@@ -4,9 +4,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 from typing import Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from v2.skills_compiler.skill_schema import EditingSkill
 
 
 class SafeZone(BaseModel):
@@ -74,6 +81,7 @@ class Beat(BaseModel):
     highlight_phrase: str = Field(..., min_length=1)
     notification: Optional[Notification] = None
     screen: Screen
+    skill_id: Optional[str] = Field(default=None, pattern=r"^[a-z][a-z0-9_]{2,63}$")
 
 
 class WordTiming(BaseModel):
@@ -115,6 +123,7 @@ class VideoTimelineV2(BaseModel):
     beats: list[Beat] = Field(..., min_length=1)
     words: list[WordTiming]
     sfx_events: list[SfxEvent]
+    skills: dict[str, EditingSkill] = Field(default_factory=dict)
 
 
 def export_json_schema(out_path: Path) -> str:

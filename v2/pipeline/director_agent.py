@@ -35,8 +35,12 @@ from v2.pipeline.script_planner import (
     ScreenSpec,
     ScriptPlan,
 )
+from v2.skills_compiler.skill_retriever import (
+    format_skills_for_director,
+    load_compiled_skills,
+)
 
-DIRECTOR_SPEC_VERSION = "director-agent-v16"
+DIRECTOR_SPEC_VERSION = "director-agent-v17"
 
 DEFAULT_ACCENTS = ["#00F0FF", "#10B981", "#38BDF8", "#FB7185", "#FBBF24", "#22D3EE"]
 BANNED_PURPLE_HEX = {"#6366F1", "#7C3AED", "#8B5CF6", "#A855F7", "#9333EA", "#4F46E5"}
@@ -279,7 +283,10 @@ RULES:
 3) SEMANTIC + COMMAND GROUNDING:
    - Every command MUST come verbatim from cli_commands (or documented binary+flags) AND match what that beat's display_text talks about (e.g. if narration says "--json", command MUST have "--json").
    - Every number MUST appear verbatim in verified_numbers with units (e.g. "61.5k" ONLY if present in verified_numbers; NEVER guess unverified speeds/times like "0.082s", "0.1s", "8", or "5.2"). Otherwise use non-numeric labels ("Rust CLI", "Git Aware").
-4) highlight_phrase MUST be an exact 1-3 word substring inside display_text. Never use purple hex colors."""
+4) highlight_phrase MUST be an exact 1-3 word substring inside display_text. Never use purple hex colors.
+5) SKILL RESTRAINT: Optional "skill_id" (null or a skill_id from AVAILABLE_SKILLS) on AT MOST 2-3 hero beats where trigger_condition fits and duration_ms fits beat duration; NEVER reuse the same skill_id within 2 consecutive beats."""
+
+    skills_catalog = format_skills_for_director(load_compiled_skills())
 
     compact_facts = {
         "repo": facts.repo_name,
@@ -314,7 +321,11 @@ RULES:
         if short_ids:
             feedback += f"\nREWRITE {', '.join(short_ids)} AS FULL 15-WORD TWO-CLAUSE SENTENCES SO TOTAL REACHES 82..92 WORDS!"
 
-    usr_prompt = f"FACTS:{json.dumps(compact_facts, separators=(',', ':'))}\nSCHEMA (output 6-7 full beats totaling 78-92 words):{schema}{feedback}"
+    usr_prompt = (
+        f"FACTS:{json.dumps(compact_facts, separators=(',', ':'))}\n"
+        f"AVAILABLE_SKILLS:{skills_catalog}\n"
+        f"SCHEMA (output 6-7 full beats totaling 78-92 words):{schema}{feedback}"
+    )
     return sys_prompt, usr_prompt
 
 
@@ -498,6 +509,13 @@ def _assemble_script_plan(
             lines=lines,
         )
 
+        raw_skill_id = rb.get("skill_id")
+        clean_skill_id = (
+            str(raw_skill_id).strip()
+            if isinstance(raw_skill_id, str) and raw_skill_id.strip().lower() not in ("", "null", "none")
+            else None
+        )
+
         beats.append(
             BeatPlan(
                 id=idx,
@@ -510,6 +528,7 @@ def _assemble_script_plan(
                 accent_color=accent,
                 notification=notif,
                 screen=screen,
+                skill_id=clean_skill_id,
             )
         )
 

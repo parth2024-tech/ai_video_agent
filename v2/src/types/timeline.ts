@@ -38,6 +38,7 @@ export type Label = string;
 export type Detail = string;
 export type Tone = "cyan" | "emerald" | "amber" | "rose" | "slate";
 export type Lines = ScreenLine[];
+export type SkillId = string | null;
 export type Word = string;
 export type StartMs1 = number;
 export type EndMs1 = number;
@@ -48,6 +49,59 @@ export type Type = "keystroke" | "ui_pop" | "whoosh_in" | "notify_chime" | "succ
 export type AtMs = number;
 export type GainDb = number;
 export type SfxEvents = SfxEvent[];
+export type SchemaVersion = string;
+/**
+ * snake_case unique identifier, e.g., punch_in_emphasis_v1
+ */
+export type SkillId1 = string;
+export type Name = string;
+export type Category =
+  "transition" | "motion_graphics" | "kinetic_typography" | "camera_move" | "pacing_cut" | "color_grade";
+export type SourceUrl = string;
+export type SourceNle = "premiere" | "after_effects" | "davinci" | "capcut" | "final_cut" | "other";
+/**
+ * @minItems 1
+ */
+export type NarrativeIntent = [string, ...string[]];
+export type TriggerCondition = string;
+/**
+ * @minItems 1
+ */
+export type AntiPatterns = [string, ...string[]];
+/**
+ * @minItems 1
+ */
+export type Transforms = [KeyframeTransform, ...KeyframeTransform[]];
+export type Property = "scale" | "x" | "y" | "rotation" | "opacity" | "blur_px" | "crop_y";
+export type FromVal = number;
+export type ToVal = number;
+/**
+ * Start delay in milliseconds relative to skill trigger (enables multi-phase sequences)
+ */
+export type DelayMs = number;
+export type DurationMs1 = number;
+/**
+ * CSS cubic-bezier(...) or 'linear' or 'spring'
+ */
+export type Easing = string;
+export type HoldMs = number;
+export type SfxType = "whoosh" | "riser" | "hit" | "pop" | "click" | "glitch" | "none";
+/**
+ * Milliseconds relative to visual trigger (negative = before cut)
+ */
+export type OffsetMs = number;
+export type GainDb1 = number;
+export type AudioCues = AudioCue[];
+/**
+ * [start, end]
+ */
+export type BeforeWindowSec = number[] | null;
+/**
+ * [start, end] of the final result preview
+ */
+export type AfterWindowSec = number[];
+export type CompilerTarget = "remotion_spring" | "remotion_interpolate" | "ffmpeg_filter" | "shader_glsl";
+export type ImplementationNotes = string;
 
 /**
  * Canonical timeline manifest for the v2 Remotion + Audio/NVENC pipeline.
@@ -63,6 +117,7 @@ export interface VideoTimelineV2 {
   beats: Beats;
   words: Words;
   sfx_events: SfxEvents;
+  skills?: Skills;
 }
 export interface SafeZone {
   top: Top;
@@ -83,6 +138,7 @@ export interface Beat {
   highlight_phrase: HighlightPhrase;
   notification?: Notification | null;
   screen: Screen;
+  skill_id?: SkillId;
 }
 export interface Notification {
   title: Title;
@@ -115,4 +171,41 @@ export interface SfxEvent {
   type: Type;
   at_ms: AtMs;
   gain_db: GainDb;
+}
+export interface Skills {
+  [k: string]: EditingSkill;
+}
+export interface EditingSkill {
+  schema_version?: SchemaVersion;
+  skill_id: SkillId1;
+  name: Name;
+  category: Category;
+  source_url: SourceUrl;
+  source_nle: SourceNle;
+  narrative_intent: NarrativeIntent;
+  trigger_condition: TriggerCondition;
+  anti_patterns: AntiPatterns;
+  transforms: Transforms;
+  hold_ms?: HoldMs;
+  audio_cues?: AudioCues;
+  before_window_sec?: BeforeWindowSec;
+  after_window_sec: AfterWindowSec;
+  compiler_target: CompilerTarget;
+  implementation_notes: ImplementationNotes;
+  [k: string]: unknown;
+}
+export interface KeyframeTransform {
+  property: Property;
+  from_val: FromVal;
+  to_val: ToVal;
+  delay_ms?: DelayMs;
+  duration_ms: DurationMs1;
+  easing: Easing;
+  [k: string]: unknown;
+}
+export interface AudioCue {
+  sfx_type: SfxType;
+  offset_ms: OffsetMs;
+  gain_db?: GainDb1;
+  [k: string]: unknown;
 }

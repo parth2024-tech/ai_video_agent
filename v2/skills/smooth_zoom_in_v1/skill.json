@@ -1,0 +1,77 @@
+{
+  "schema_version": "editing-skill-v1",
+  "skill_id": "smooth_zoom_in_v1",
+  "name": "smooth zoom in",
+  "category": "motion_graphics",
+  "source_url": "https://www.youtube.com/watch?v=BQUPv6Q_Ua8",
+  "source_nle": "premiere",
+  "narrative_intent": [
+    "use transform to smoothly scale and position clips for smooth zoom transitions",
+    "apply easing curves like 'cubic-bezier(0.42, 0, 0.58, 1)' or 'spring' for smoother animations"
+  ],
+  "trigger_condition": "when you want to smoothly zoom in on a specific part of your video",
+  "anti_patterns": [
+    "overuse this technique by applying it too frequently",
+    "apply transform keyframes without adjusting position and scale simultaneously",
+    "apply spring easing for all transitions"
+  ],
+  "transforms": [
+    {
+      "property": "scale",
+      "from_val": 1.0,
+      "to_val": 2.0,
+      "delay_ms": 0,
+      "duration_ms": 500,
+      "easing": "cubic-bezier(0.42, 0, 0.58, 1)"
+    },
+    {
+      "property": "scale",
+      "from_val": 2.0,
+      "to_val": 1.0,
+      "delay_ms": 1500,
+      "duration_ms": 750,
+      "easing": "cubic-bezier(0.42, 0, 0.58, 1)"
+    },
+    {
+      "property": "x",
+      "from_val": 1920.0,
+      "to_val": 1670.0,
+      "delay_ms": 0,
+      "duration_ms": 300,
+      "easing": "cubic-bezier(0.42, 0, 0.58, 1)"
+    },
+    {
+      "property": "x",
+      "from_val": 1670.0,
+      "to_val": 1920.0,
+      "delay_ms": 1500,
+      "duration_ms": 300,
+      "easing": "cubic-bezier(0.42, 0, 0.58, 1)"
+    },
+    {
+      "property": "y",
+      "from_val": 1080.0,
+      "to_val": 930.0,
+      "delay_ms": 0,
+      "duration_ms": 300,
+      "easing": "cubic-bezier(0.42, 0, 0.58, 1)"
+    },
+    {
+      "property": "y",
+      "from_val": 930.0,
+      "to_val": 1080.0,
+      "delay_ms": 1500,
+      "duration_ms": 300,
+      "easing": "cubic-bezier(0.42, 0, 0.58, 1)"
+    }
+  ],
+  "hold_ms": 0,
+  "audio_cues": [],
+  "before_window_sec": null,
+  "after_window_sec": [
+    296.62,
+    301.88
+  ],
+  "compiler_target": "remotion_interpolate",
+  "implementation_notes": "apply this technique to smoothly zoom in and out on specific parts of your video, ensuring that position and scale keyframes are adjusted simultaneously for a smooth transition."
+}

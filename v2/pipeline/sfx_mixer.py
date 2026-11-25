@@ -87,11 +87,23 @@ def _pitch_jitter_resample(stem: np.ndarray, rate_ratio: float) -> np.ndarray:
     return np.interp(x_new, x_old, stem).astype(np.float32)
 
 
+def _skill_cue_to_sfx_type(sfx_type: str) -> str | None:
+    return {
+        "whoosh": "whoosh_in",
+        "hit": "whoosh_in",
+        "pop": "ui_pop",
+        "click": "keystroke",
+        "riser": "notify_chime",
+        "glitch": "notify_chime",
+    }.get(sfx_type)
+
+
 def generate_sfx_events(
     beats: list[SynthesizedBeat],
     words: list[dict[str, Any]],
+    skills_by_id: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """Derive schema-compliant sfx_events[] deterministically from beat + word timings."""
+    """Derive schema-compliant sfx_events[] deterministically from beat + word timings + skill cues."""
     events: list[dict[str, Any]] = []
     for idx, item in enumerate(beats):
         beat = item.beat
@@ -121,6 +133,39 @@ def generate_sfx_events(
         if beat.screen.mode in ("crypt_vault", "backup_check", "cta_dm"):
             tick_ms = max(item.start_ms + 260, item.speech_end_ms - 200)
             events.append({"type": "success_tick", "at_ms": int(tick_ms), "gain_db": -12.0})
+
+        # Skill audio cues with deterministic +/-200ms transition SFX deduplication
+        skill_id = getattr(beat, "skill_id", None)
+        if skill_id and skills_by_id and skill_id in skills_by_id:
+            skill_obj = skills_by_id[skill_id]
+            cues = getattr(skill_obj, "audio_cues", None) or (
+                skill_obj.get("audio_cues", []) if isinstance(skill_obj, dict) else []
+            )
+            transition_times = [int(e["at_ms"]) for e in events if e["type"] == "whoosh_in"]
+            for cue in cues:
+                raw_sfx = getattr(cue, "sfx_type", None) or (
+                    cue.get("sfx_type") if isinstance(cue, dict) else "none"
+                )
+                offset_ms = int(
+                    getattr(cue, "offset_ms", 0)
+                    if not isinstance(cue, dict)
+                    else cue.get("offset_ms", 0)
+                )
+                gain_db = float(
+                    getattr(cue, "gain_db", -14.0)
+                    if not isinstance(cue, dict)
+                    else cue.get("gain_db", -14.0)
+                )
+                if raw_sfx in ("whoosh", "hit"):
+                    target_ms = max(0, int(item.start_ms) + offset_ms)
+                    if any(abs(t - target_ms) <= 200 for t in transition_times):
+                        continue
+                mapped_type = _skill_cue_to_sfx_type(str(raw_sfx))
+                if mapped_type:
+                    target_ms = max(0, int(item.start_ms) + offset_ms)
+                    events.append({"type": mapped_type, "at_ms": target_ms, "gain_db": gain_db})
+                    if mapped_type == "whoosh_in":
+                        transition_times.append(target_ms)
 
     events.sort(key=lambda e: e["at_ms"])
     return events

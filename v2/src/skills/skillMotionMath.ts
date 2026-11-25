@@ -115,7 +115,12 @@ export function evaluateSkillMotion(
         active = candidate;
       }
     }
-    const val = evaluateSingleTransform(active, frame, fps, triggerFrame);
+    let val = evaluateSingleTransform(active, frame, fps, triggerFrame);
+    // Premiere / After Effects Effect Controls emit absolute frame centers (e.g. 960x540 or 1920x1080).
+    // Normalize large origins (>= 480px) to relative CSS transform deltas around the initial keyframe.
+    if ((prop === "x" || prop === "y") && Math.abs(ordered[0].from_val) >= 480) {
+      val -= ordered[0].from_val;
+    }
     // Normalize Premiere-style 0..100 opacity percentage cleanly if emitted > 1
     state[prop] = prop === "opacity" && val > 1.0 ? Math.min(1, val / 100) : val;
   }
@@ -145,14 +150,24 @@ export function resolveSfxAssetFilename(
   return SFX_ASSET_MAP[sfxType] ?? null;
 }
 
-/** Map audio cues (offset_ms relative to triggerFrame) to frame numbers and linear gains. */
+/**
+ * Map audio cues (offset_ms relative to triggerFrame) to frame numbers and linear gains.
+ * Suppresses 'whoosh'/'hit' cues if an existing transition SFX already fires within +/-200ms.
+ */
 export function resolveAudioSchedule(
   skill: EditingSkill,
   fps: number,
   triggerFrame: number = 0,
+  existingTransitionOffsetsMs: readonly number[] = [],
 ): ScheduledAudioCue[] {
   return skill.audio_cues
     .filter((cue) => cue.sfx_type !== "none")
+    .filter((cue) => {
+      if (cue.sfx_type !== "whoosh" && cue.sfx_type !== "hit") {
+        return true;
+      }
+      return !existingTransitionOffsetsMs.some((existingMs) => Math.abs(existingMs - cue.offset_ms) <= 200);
+    })
     .map((cue) => {
       const rawFromFrame = triggerFrame + Math.round((cue.offset_ms / 1000) * fps);
       return {

@@ -13,6 +13,21 @@ import { KineticCaptions } from "../components/KineticCaptions";
 import { MacBookStage3D } from "../components/MacBookStage3D";
 import { NotificationCard } from "../components/NotificationCard";
 import { SafeZoneAuditor } from "../components/SafeZoneAuditor";
+import { SkillMotion } from "../skills/SkillMotion";
+import { parseEditingSkill, type EditingSkill } from "../skills/skillSchema";
+
+const MaybeSkillMotion: React.FC<{
+  skill: EditingSkill | null;
+  triggerFrame: number;
+  children: React.ReactNode;
+}> = ({ skill, triggerFrame, children }) =>
+  skill ? (
+    <SkillMotion skill={skill} triggerFrame={triggerFrame}>
+      {children}
+    </SkillMotion>
+  ) : (
+    <>{children}</>
+  );
 
 export type TechReelV2Props = {
   timeline: Timeline;
@@ -64,6 +79,19 @@ export const TechReelV2: React.FC<TechReelV2Props> = ({
   const safeWidth = safe_zone.right - safe_zone.left;
   const safeHeight = safe_zone.bottom - safe_zone.top;
 
+  const activeRawSkill =
+    activeBeat.skill_id && timeline.skills ? timeline.skills[activeBeat.skill_id] : undefined;
+  const activeSkill = React.useMemo<EditingSkill | null>(() => {
+    if (!activeRawSkill) {
+      return null;
+    }
+    try {
+      return parseEditingSkill(activeRawSkill);
+    } catch {
+      return null;
+    }
+  }, [activeRawSkill]);
+
   return (
     <AbsoluteFill
       data-composition-root="true"
@@ -85,12 +113,14 @@ export const TechReelV2: React.FC<TechReelV2Props> = ({
             transform: `scale(${stageScale})`,
           }}
         >
-          <MacBookStage3D
-            beat={activeBeat}
-            beatProgress={beatProgress}
-            words={timeline.words}
-            auditGeometry={auditSafeZone}
-          />
+          <MaybeSkillMotion skill={activeSkill} triggerFrame={beatStartFrame}>
+            <MacBookStage3D
+              beat={activeBeat}
+              beatProgress={beatProgress}
+              words={timeline.words}
+              auditGeometry={auditSafeZone}
+            />
+          </MaybeSkillMotion>
         </AbsoluteFill>
       )}
 
@@ -123,7 +153,9 @@ export const TechReelV2: React.FC<TechReelV2Props> = ({
             className="flex flex-1 items-center py-2"
             style={{ opacity: stageOpacity, transform: `scale(${stageScale})` }}
           >
-            <EditorialHookShot beat={activeBeat} beatElapsedSec={beatElapsedSec} />
+            <MaybeSkillMotion skill={activeSkill} triggerFrame={beatStartFrame}>
+              <EditorialHookShot beat={activeBeat} beatElapsedSec={beatElapsedSec} />
+            </MaybeSkillMotion>
           </div>
         )}
         {activeBeat.shot_type === "flow_diagram" && (
@@ -132,7 +164,9 @@ export const TechReelV2: React.FC<TechReelV2Props> = ({
             className="flex flex-1 items-center py-2"
             style={{ opacity: stageOpacity, transform: `scale(${stageScale})` }}
           >
-            <FlowDiagramShot beat={activeBeat} beatElapsedSec={beatElapsedSec} />
+            <MaybeSkillMotion skill={activeSkill} triggerFrame={beatStartFrame}>
+              <FlowDiagramShot beat={activeBeat} beatElapsedSec={beatElapsedSec} />
+            </MaybeSkillMotion>
           </div>
         )}
 

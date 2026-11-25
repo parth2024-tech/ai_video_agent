@@ -5,12 +5,15 @@ from __future__ import annotations
 import re
 from collections import Counter
 from dataclasses import dataclass, field
+from typing import Optional
 
 from pydantic import ValidationError
 
 from v2.pipeline.pronunciation import find_unnormalized_acronyms
 from v2.pipeline.repo_ingestor import RepoFacts
 from v2.pipeline.script_planner import ScriptPlan
+from v2.skills_compiler.skill_retriever import load_compiled_skills, skill_duration_ms
+from v2.skills_compiler.skill_schema import EditingSkill
 
 BOILERPLATE_INTRO_RE = re.compile(
     r"(?i)(?:^\s*(?:meet|introducing|welcome\s+to|discover)\b|\bis\s+an\s+open[- ]source\b)"
@@ -113,8 +116,13 @@ def _content_tokens(text: str, repo_name: str) -> set[str]:
     return tokens
 
 
-def evaluate_script_plan(plan: ScriptPlan, facts: RepoFacts) -> CriticResult:
-    """Validate schema, strict repo grounding, WPM word budget, anti-slop, and semantic alignment."""
+def evaluate_script_plan(
+    plan: ScriptPlan,
+    facts: RepoFacts,
+    skills: Optional[dict[str, EditingSkill]] = None,
+    beat_durations_ms: Optional[dict[int, int]] = None,
+) -> CriticResult:
+    """Validate schema, strict repo grounding, WPM word budget, anti-slop, skill restraint, and alignment."""
     violations: list[str] = []
 
     try:
@@ -359,6 +367,42 @@ def evaluate_script_plan(plan: ScriptPlan, facts: RepoFacts) -> CriticResult:
             violations.append(
                 f"Recycled notification.body '{body_val}' repeats across {body_count} beats (max 2 allowed)."
             )
+
+    # Phase 3: Deterministic Learned Skill Existence, Cooldown, Restraint Budget & Duration Fit
+    active_skills = [b.skill_id for b in beats if b.skill_id]
+    if active_skills:
+        loaded_skills = skills if skills is not None else load_compiled_skills()
+        max_hero_beats = len(beats) // 2
+        if len(active_skills) > max_hero_beats:
+            violations.append(
+                f"Skill restraint budget exceeded: {len(active_skills)}/{len(beats)} beats assign a skill_id (max {max_hero_beats} allowed)."
+            )
+        last_seen_idx: dict[str, int] = {}
+        for idx, b in enumerate(beats):
+            sid = b.skill_id
+            if not sid:
+                continue
+            if sid not in loaded_skills:
+                violations.append(
+                    f"Beat {b.id}: unknown skill_id '{sid}' not found in compiled skills library."
+                )
+                continue
+            if sid in last_seen_idx and (idx - last_seen_idx[sid]) <= 2:
+                prev_bid = beats[last_seen_idx[sid]].id
+                violations.append(
+                    f"Beat {b.id}: skill_id '{sid}' violates cooldown (already used on Beat {prev_bid}; wait at least 2 intervening beats)."
+                )
+            last_seen_idx[sid] = idx
+            required_ms = skill_duration_ms(loaded_skills[sid])
+            est_ms = (
+                beat_durations_ms[b.id]
+                if beat_durations_ms and b.id in beat_durations_ms
+                else max(1200, round((len(b.display_text.split()) / 170.0) * 60_000))
+            )
+            if required_ms > est_ms:
+                violations.append(
+                    f"Beat {b.id}: skill '{sid}' spans {required_ms}ms which exceeds beat duration (~{est_ms}ms)."
+                )
 
     return CriticResult(
         passed=len(violations) == 0,

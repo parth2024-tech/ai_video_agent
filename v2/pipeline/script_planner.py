@@ -55,6 +55,7 @@ class BeatPlan(BaseModel):
     accent_color: str = Field(..., pattern=r"^#[0-9a-fA-F]{6}$")
     notification: Optional[NotificationSpec] = None
     screen: ScreenSpec
+    skill_id: Optional[str] = Field(default=None, pattern=r"^[a-z][a-z0-9_]{2,63}$")
 
 
 class ScriptPlan(BaseModel):
@@ -74,6 +75,7 @@ def _beat(
     accent_color: str,
     notification: Optional[NotificationSpec],
     screen: ScreenSpec,
+    skill_id: Optional[str] = None,
 ) -> BeatPlan:
     return BeatPlan(
         id=id,
@@ -86,6 +88,7 @@ def _beat(
         accent_color=accent_color,
         notification=notification,
         screen=screen,
+        skill_id=skill_id,
     )
 
 

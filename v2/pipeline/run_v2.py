@@ -32,6 +32,7 @@ from v2.pipeline.sfx_mixer import (
 )
 from v2.pipeline.tts_kokoro import KokoroSynthesizer, SynthesizedBeat
 from v2.schema.timeline_model import VideoTimelineV2
+from v2.skills_compiler.skill_retriever import load_compiled_skills, skill_duration_ms
 
 
 V2_ROOT = REPO_ROOT / "v2"
@@ -46,8 +47,10 @@ def build_timeline_dict(
     beats_synth: list[SynthesizedBeat],
     words: list[dict[str, Any]],
     sfx_events: list[dict[str, Any]],
+    skills_by_id: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     beats_out: list[dict[str, Any]] = []
+    embedded_skills: dict[str, Any] = {}
     for item in beats_synth:
         b = item.beat
         beat_dict: dict[str, Any] = {
@@ -65,6 +68,11 @@ def build_timeline_dict(
         }
         if b.notification is not None:
             beat_dict["notification"] = b.notification.model_dump()
+        skill_id = getattr(b, "skill_id", None)
+        if skill_id and skills_by_id and skill_id in skills_by_id:
+            beat_dict["skill_id"] = skill_id
+            s_obj = skills_by_id[skill_id]
+            embedded_skills[skill_id] = s_obj.model_dump() if hasattr(s_obj, "model_dump") else s_obj
         beats_out.append(beat_dict)
 
     return {
@@ -83,6 +91,7 @@ def build_timeline_dict(
         "beats": beats_out,
         "words": words,
         "sfx_events": sfx_events,
+        "skills": embedded_skills,
     }
 
 
@@ -244,8 +253,23 @@ def run_v2_pipeline(
     wpm = len(words) / (duration_ms / 60000.0)
     print(f"    -> {len(words)} words across {duration_ms / 1000:.2f}s ({wpm:.1f} WPM).")
 
+    # Phase 3: Enforce post-alignment beat duration fit cleanly (graceful fallback -> static framing)
+    skills_by_id = load_compiled_skills()
+    for sb in beats_synth:
+        sid = getattr(sb.beat, "skill_id", None)
+        if not sid:
+            continue
+        actual_ms = int(sb.end_ms - sb.start_ms)
+        if sid not in skills_by_id:
+            print(f"    ⚠️ Skill '{sid}' on Beat {sb.beat.id} not found in library; falling back to static framing.")
+            sb.beat.skill_id = None
+        elif skill_duration_ms(skills_by_id[sid]) > actual_ms:
+            req_ms = skill_duration_ms(skills_by_id[sid])
+            print(f"    ⚠️ Skill '{sid}' ({req_ms}ms) exceeds Beat {sb.beat.id} duration ({actual_ms}ms); falling back to static framing.")
+            sb.beat.skill_id = None
+
     # Stage 4: Real Foley SFX + Two-Pass Linear Loudnorm (content-addressed cache)
-    sfx_events = generate_sfx_events(beats_synth, words)
+    sfx_events = generate_sfx_events(beats_synth, words, skills_by_id=skills_by_id)
     mix_key = sha256_json(
         {
             "narration_sha": narration_sha,
@@ -294,6 +318,7 @@ def run_v2_pipeline(
         beats_synth=beats_synth,
         words=words,
         sfx_events=sfx_events,
+        skills_by_id=skills_by_id,
     )
     # Validate via Single Source of Truth Pydantic v2 model + exported JSON Schema
     VideoTimelineV2.model_validate(timeline)
