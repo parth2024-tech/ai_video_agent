@@ -20,7 +20,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from v2.skills_compiler.deconstructor import deconstruct_tutorial
-from v2.skills_compiler.ingest import TranscriptSegment
+from v2.skills_compiler.ingest import TranscriptSegment, TranscriptWord
 from v2.skills_compiler.multimodal_extract import (
     detect_audio_transients,
     extract_ui_keyframes,
@@ -58,13 +58,13 @@ def _valid_skill_dict() -> dict:
         "audio_cues": [{"sfx_type": "whoosh", "offset_ms": 140, "gain_db": -14.0}],
         "before_window_sec": [0.0, 1.5],
         "after_window_sec": [4.0, 6.5],
-        "compiler_target": "remotion_spring",
-        "implementation_notes": "Spring zoom 1.0 -> 1.18 over 180ms with pre-cut subtle whoosh.",
+        "compiler_target": "remotion_interpolate",
+        "implementation_notes": "Smooth scale 1.0 -> 1.18 over 180ms with pre-cut subtle whoosh.",
     }
 
 
 def _create_synthetic_tutorial_video(out_mp4: Path, transient_sec: float = 4.14) -> None:
-    """Create a real 6.5s 30fps MP4 (3 distinct UI scenes) + WAV with a transient at transient_sec."""
+    """Create a real 6.5s 30fps MP4 (3 distinct UI scenes) + WAV with a sub-bass/air SFX transient."""
     sr = 16000
     dur = 6.5
     n_samples = int(sr * dur)
@@ -74,13 +74,13 @@ def _create_synthetic_tutorial_video(out_mp4: Path, transient_sec: float = 4.14)
     rng = np.random.default_rng(42)
     audio = 0.002 * rng.standard_normal(n_samples).astype(np.float32)
 
-    # Distinct broadband + mid-band SFX transient burst at transient_sec
+    # Non-vocal SFX transient: 140 Hz sub-bass impact + broadband air whoosh
     mask = (t >= transient_sec) & (t <= transient_sec + 0.14)
     local_t = t[mask] - transient_sec
     env = np.exp(-local_t / 0.045) * np.sin(np.pi * np.minimum(1.0, local_t / 0.14))
     burst = 0.65 * env * (
-        0.6 * np.sin(2.0 * np.pi * 620.0 * local_t)
-        + 0.4 * rng.standard_normal(len(local_t)).astype(np.float32)
+        0.55 * np.sin(2.0 * np.pi * 140.0 * local_t)
+        + 0.45 * rng.standard_normal(len(local_t)).astype(np.float32)
     )
     audio[mask] += burst
     pcm16 = np.clip(audio * 32767.0, -32767, 32767).astype(np.int16)
@@ -159,6 +159,18 @@ class TestPhase1Deconstructor(unittest.TestCase):
         with self.assertRaises(ValidationError):
             EditingSkill.model_validate(bad_win)
 
+        # Enforce easing <-> compiler_target consistency
+        bad_spring_target = _valid_skill_dict()
+        bad_spring_target["transforms"][0]["easing"] = "spring"
+        bad_spring_target["compiler_target"] = "remotion_interpolate"
+        with self.assertRaises(ValidationError):
+            EditingSkill.model_validate(bad_spring_target)
+
+        bad_interp_target = _valid_skill_dict()
+        bad_interp_target["compiler_target"] = "remotion_spring"
+        with self.assertRaises(ValidationError):
+            EditingSkill.model_validate(bad_interp_target)
+
     def test_fluff_filter_drops_sponsor_and_keeps_editing_windows(self) -> None:
         transcript = [
             TranscriptSegment(start=0.0, end=1.4, text="Hey guys subscribe and check out NordVPN sponsor today."),
@@ -171,6 +183,25 @@ class TestPhase1Deconstructor(unittest.TestCase):
         self.assertGreaterEqual(win.after_preview[0], 4.0)
         self.assertTrue(0.5 <= win.after_preview[1] - win.after_preview[0] <= 15.0)
         self.assertIsNotNone(win.before_preview)
+
+    def test_window_guard_rejects_outro_and_extends_setup_to_last_keyframe(self) -> None:
+        transcript = [
+            TranscriptSegment(start=2.0, end=8.0, text="Welcome to Premiere Pro. Let me show you a punch-in zoom."),
+            TranscriptSegment(start=28.0, end=45.0, text="Open Effect Controls and click the Position and Scale stopwatches."),
+            TranscriptSegment(start=73.0, end=95.0, text="Zoom scale to 390 percent and move position onto her face."),
+            TranscriptSegment(start=96.0, end=106.5, text="Let's take a look at the punch-in playback now."),
+            TranscriptSegment(start=106.6, end=109.5, text="Thanks for watching! Subscribe and stay tuned."),
+        ]
+        bad_llm = lambda _s, _u: json.dumps({
+            "before_preview": None,
+            "parameter_setup": [28.0, 62.0],
+            "after_preview": [105.5, 109.5],
+            "fps_hint": 30,
+        })
+        win = filter_tutorial_windows(transcript, duration_sec=109.5, text_llm_fn=bad_llm, use_llm=True)
+        self.assertGreaterEqual(win.parameter_setup[1], 95.0)
+        self.assertLessEqual(win.after_preview[1], 106.7)
+        self.assertGreaterEqual(win.after_preview[0], 94.5)
 
     def test_end_to_end_synthetic_tutorial_deconstructor_with_retry(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -239,6 +270,20 @@ class TestPhase1Deconstructor(unittest.TestCase):
             for kf in kfs:
                 self.assertTrue(kf.path.is_file())
                 self.assertGreater(kf.path.stat().st_size, 500)
+
+            wav = root / "clip.wav"
+            subprocess.run(
+                ["ffmpeg", "-y", "-i", str(mp4), "-vn", "-acodec", "pcm_s16le", "-ar", "16000", "-ac", "1", str(wav)],
+                capture_output=True,
+                check=True,
+            )
+            masked = detect_audio_transients(
+                wav,
+                4.0,
+                6.5,
+                speech_words=[TranscriptWord(word="watching", start=4.10, end=4.40)],
+            )
+            self.assertEqual(masked, [])
 
 
 if __name__ == "__main__":

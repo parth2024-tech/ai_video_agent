@@ -126,14 +126,16 @@ def deconstruct_tutorial(
         tag_prefix="after",
     )
     keyframes = setup_kfs + after_kfs
+    speech_words = [w for seg in ingest.transcript for w in seg.words]
     transients = detect_audio_transients(
         ingest.audio_path,
         windows.after_preview[0],
         windows.after_preview[1],
+        speech_words=speech_words,
     )
     filtered_transcript = _slice_transcript_to_windows(ingest.transcript, windows)
     print(
-        f"    -> {len(keyframes)} keyframes, {len(transients)} audio transients detected.",
+        f"    -> windows(setup={windows.parameter_setup}, after={windows.after_preview}) | {len(keyframes)} keyframes, {len(transients)} non-speech transients.",
         flush=True,
     )
 
@@ -141,6 +143,7 @@ def deconstruct_tutorial(
     compile_warnings: list[str] = []
     skill, provider, clip_path = compile_skill_with_vlm(
         source_url=source_url,
+        video_title=ingest.video_title,
         windows=windows,
         filtered_transcript=filtered_transcript,
         keyframes=keyframes,

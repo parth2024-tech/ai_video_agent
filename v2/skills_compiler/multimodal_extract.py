@@ -21,7 +21,7 @@ from v2.pipeline.director_agent import (
     _extract_json_object,
     _pick_ollama_model,
 )
-from v2.skills_compiler.ingest import TranscriptSegment
+from v2.skills_compiler.ingest import TranscriptSegment, TranscriptWord
 
 TextLLMCallable = Callable[[str, str], str]
 
@@ -39,6 +39,12 @@ SETUP_KEYWORDS = (
     "anchor",
     "spring",
     "frame",
+    "percent",
+    "%",
+    "zoom",
+    "stopwatch",
+    "double click",
+    "panel",
     "whoosh",
     "riser",
     "offset",
@@ -51,6 +57,8 @@ AFTER_KEYWORDS = (
     "after",
     "preview",
     "play it back",
+    "let's see what this looks like",
+    "let's take a look",
     "here is how it looks",
     "look at the final",
     "looks like this",
@@ -65,14 +73,20 @@ BEFORE_KEYWORDS = (
     "currently",
     "boring",
 )
-FLUFF_KEYWORDS = (
+OUTRO_PHRASES = (
+    "thanks for watching",
+    "thank you for watching",
     "subscribe",
-    "sponsor",
+    "stay tuned",
+    "link in the description",
+    "check out the description",
+    "see you in the next",
+    "time for stuff coming up",
+    "smash the like",
     "like this video",
+    "sponsor",
     "nordvpn",
     "squarespace",
-    "smash the like",
-    "check out the description",
 )
 
 
@@ -111,29 +125,104 @@ def _clamp_window(
     return [round(s, 2), round(e, 2)]
 
 
+def _is_outro_or_fluff(seg: TranscriptSegment) -> bool:
+    low = seg.text.lower()
+    return any(p in low for p in OUTRO_PHRASES)
+
+
+def _trailing_outro_start(transcript: list[TranscriptSegment], duration_sec: float) -> float:
+    """Return timestamp where trailing outro begins, or duration_sec if none detected."""
+    outro_start = duration_sec
+    for seg in reversed(transcript):
+        if _is_outro_or_fluff(seg) and seg.start >= duration_sec * 0.45:
+            outro_start = seg.start
+        elif seg.start < outro_start - 2.0:
+            break
+    return outro_start
+
+
+def _window_hits_outro(win: list[float], transcript: list[TranscriptSegment], duration_sec: float) -> bool:
+    outro_start = _trailing_outro_start(transcript, duration_sec)
+    if win[1] > outro_start + 0.3 and (win[1] - outro_start) >= 0.4 * (win[1] - win[0]):
+        return True
+    overlap_outro = sum(
+        max(0.0, min(win[1], seg.end) - max(win[0], seg.start))
+        for seg in transcript
+        if _is_outro_or_fluff(seg)
+    )
+    return overlap_outro > 0.45 * max(0.1, win[1] - win[0])
+
+
+def _enforce_window_invariants(
+    win: TutorialWindows,
+    transcript: list[TranscriptSegment],
+    duration_sec: float,
+    fallback: TutorialWindows,
+) -> TutorialWindows:
+    """Guarantee parameter_setup reaches final keyframe mention and after_preview avoids outro/CTA."""
+    outro_start = _trailing_outro_start(transcript, duration_sec)
+    setup_win = list(win.parameter_setup)
+    after_win = list(win.after_preview)
+
+    # Extend parameter_setup end to cover the final parameter mention before playback/outro
+    if fallback.parameter_setup[1] > setup_win[1] and fallback.parameter_setup[1] <= outro_start - 0.8:
+        setup_win = _clamp_window(
+            setup_win[0],
+            fallback.parameter_setup[1],
+            duration_sec,
+            min_span=0.8,
+            max_span=180.0,
+        )
+
+    # Never allow after_preview to land on an outro/CTA or inside setup when post-setup playback exists
+    if _window_hits_outro(after_win, transcript, duration_sec) or after_win[0] < setup_win[1] - 0.5:
+        post_span = outro_start - setup_win[1]
+        if post_span >= 1.5:
+            after_win = _clamp_window(
+                setup_win[1],
+                min(outro_start, setup_win[1] + 10.0),
+                outro_start,
+                min_span=0.5,
+                max_span=10.0,
+            )
+        else:
+            after_win = list(fallback.after_preview)
+    elif after_win[1] > outro_start and outro_start - after_win[0] >= 1.2:
+        after_win = _clamp_window(after_win[0], outro_start, outro_start, min_span=0.5, max_span=12.0)
+
+    return TutorialWindows(
+        before_preview=win.before_preview,
+        parameter_setup=setup_win,
+        after_preview=after_win,
+        fps_hint=win.fps_hint,
+    )
+
+
 def _heuristic_tutorial_windows(
     transcript: list[TranscriptSegment],
     duration_sec: float,
 ) -> TutorialWindows:
-    """Deterministic fallback window extractor scoring editing keywords vs tutorial fluff."""
+    """Deterministic fallback window extractor scoring editing keywords vs tutorial fluff/outro."""
     fps_hint = 30.0
     full_text = " ".join(seg.text.lower() for seg in transcript)
     fps_match = re.search(r"\b(24|30|60)\s*fps\b", full_text)
     if fps_match:
         fps_hint = float(fps_match.group(1))
 
+    outro_start = _trailing_outro_start(transcript, duration_sec)
     scored_setup: list[tuple[int, int, TranscriptSegment]] = []
     after_segs: list[TranscriptSegment] = []
     before_segs: list[TranscriptSegment] = []
 
     for idx, seg in enumerate(transcript):
-        low = seg.text.lower()
-        if any(f in low for f in FLUFF_KEYWORDS):
+        if _is_outro_or_fluff(seg):
             continue
-        setup_hits = sum(1 for kw in SETUP_KEYWORDS if kw in low)
+        low = seg.text.lower()
+        is_after_cue = any(kw in low for kw in AFTER_KEYWORDS)
+        setup_hits = 0 if is_after_cue else sum(1 for kw in SETUP_KEYWORDS if kw in low)
         if setup_hits > 0:
             scored_setup.append((setup_hits, idx, seg))
-        if any(kw in low for kw in AFTER_KEYWORDS):
+        if is_after_cue:
             after_segs.append(seg)
         if any(kw in low for kw in BEFORE_KEYWORDS):
             before_segs.append(seg)
@@ -143,21 +232,30 @@ def _heuristic_tutorial_windows(
         last_idx = max(x[1] for x in scored_setup)
         setup_win = _clamp_window(
             transcript[first_idx].start,
-            transcript[last_idx].end,
+            min(transcript[last_idx].end, outro_start - 1.5 if outro_start > 10.0 else duration_sec),
             duration_sec,
             min_span=0.8,
-            max_span=90.0,
+            max_span=180.0,
         )
     else:
         setup_win = _clamp_window(duration_sec * 0.25, duration_sec * 0.75, duration_sec, 0.8, 90.0)
 
-    if after_segs:
-        last_after = after_segs[-1]
-        after_end = max(last_after.end, min(duration_sec, last_after.start + 3.0))
-        after_win = _clamp_window(last_after.start, after_end, duration_sec, 0.5, 15.0)
+    # Prefer post-setup playback window directly following setup_win and before outro_start
+    post_gap = outro_start - setup_win[1]
+    post_after_segs = [s for s in after_segs if s.start >= setup_win[1] - 0.5 and s.start < outro_start - 0.5]
+    if post_after_segs:
+        first_post = post_after_segs[0]
+        after_end = min(outro_start, max(first_post.end, first_post.start + 8.0))
+        after_win = _clamp_window(first_post.start, after_end, outro_start, 0.5, 10.0)
+    elif post_gap >= 1.5:
+        after_win = _clamp_window(setup_win[1], min(outro_start, setup_win[1] + 9.0), outro_start, 0.5, 10.0)
+    elif after_segs:
+        first_after = after_segs[0]
+        after_end = min(outro_start, max(first_after.end, first_after.start + 6.0))
+        after_win = _clamp_window(first_after.start, after_end, outro_start, 0.5, 12.0)
     else:
-        after_start = max(setup_win[1], duration_sec - min(4.0, duration_sec * 0.3))
-        after_win = _clamp_window(after_start, duration_sec, duration_sec, 0.5, 15.0)
+        after_start = max(0.0, outro_start - min(5.0, outro_start * 0.3))
+        after_win = _clamp_window(after_start, outro_start, outro_start, 0.5, 10.0)
 
     before_win: Optional[list[float]] = None
     if before_segs:
@@ -200,15 +298,15 @@ def filter_tutorial_windows(
         return fallback
 
     sys_prompt = """Extract high-signal editing timestamp windows from a tutorial transcript (JSON only).
-Strip out YouTube intros, subscribe reminders, sponsorships, and unrelated banter.
+Strip out YouTube intros, subscribe reminders, sponsorships, and OUTRO phrases ("thanks for watching", "stay tuned", "see you next time").
 Return ONLY JSON:
 {
   "before_preview": [start_sec, end_sec] or null,
-  "parameter_setup": [start_sec, end_sec],
-  "after_preview": [start_sec, end_sec],
+  "parameter_setup": [start_sec, end_sec] (must cover ALL parameter/keyframe steps through the final adjustment),
+  "after_preview": [start_sec, end_sec] (the 3-10s result playback IMMEDIATELY following parameter_setup and strictly BEFORE any outro),
   "fps_hint": 30
 }
-Ensure 0.5 <= (after_preview[1] - after_preview[0]) <= 15.0."""
+Ensure 0.5 <= (after_preview[1] - after_preview[0]) <= 15.0 and NEVER select outro chatter."""
 
     compact_transcript = [
         {"s": seg.start, "e": seg.end, "t": seg.text[:160]}
@@ -233,12 +331,13 @@ Ensure 0.5 <= (after_preview[1] - after_preview[0]) <= 15.0."""
             if isinstance(bp, list) and len(bp) == 2
             else fallback.before_preview
         )
-        return TutorialWindows(
+        parsed = TutorialWindows(
             before_preview=clamped_before,
             parameter_setup=_clamp_window(float(ps[0]), float(ps[1]), duration_sec, 0.8, 90.0),
             after_preview=_clamp_window(float(ap[0]), float(ap[1]), duration_sec, 0.5, 15.0),
             fps_hint=fps if 10.0 <= fps <= 240.0 else 30.0,
         )
+        return _enforce_window_invariants(parsed, transcript, duration_sec, fallback)
     except Exception:
         return fallback
 
@@ -256,7 +355,7 @@ def _extract_single_frame(video_path: Path, timestamp_sec: float, out_jpg: Path)
             "-frames:v",
             "1",
             "-vf",
-            "scale=1280:-1:out_range=full,format=yuvj420p",
+            "scale='min(1920,iw)':-1:out_range=full,format=yuvj420p",
             "-strict",
             "-1",
             "-q:v",
@@ -295,7 +394,7 @@ def extract_ui_keyframes(
             "-i",
             str(video_path),
             "-vf",
-            f"select='gt(scene,{scene_threshold:.3f})',showinfo,scale=1280:-1:out_range=full,format=yuvj420p",
+            f"select='gt(scene,{scene_threshold:.3f})',showinfo,scale='min(1920,iw)':-1:out_range=full,format=yuvj420p",
             "-fps_mode",
             "vfr",
             "-strict",
@@ -319,8 +418,8 @@ def extract_ui_keyframes(
         samples.append(KeyframeSample(path=jpg, timestamp_sec=ts, source_tag=f"{tag_prefix}_scene"))
 
     # Ensure late-window parameter UI states are sampled even if scene diffs cluster early
-    if len(samples) < 2 or max(s.timestamp_sec for s in samples) < start_sec + span * 0.55:
-        fallback_ratios = [0.2, 0.55, 0.85] if len(samples) < 2 else [0.58, 0.88]
+    if len(samples) < 2 or max(s.timestamp_sec for s in samples) < start_sec + span * 0.65:
+        fallback_ratios = [0.2, 0.5, 0.85] if len(samples) < 2 else [0.55, 0.85, 0.94]
         samples = samples[: max(0, max_frames - len(fallback_ratios))]
         for f_idx, ratio in enumerate(fallback_ratios):
             if len(samples) >= max_frames:
@@ -340,9 +439,10 @@ def detect_audio_transients(
     window_end: float,
     pre_roll_sec: float = 0.5,
     min_gap_ms: int = 120,
-    min_peak_db: float = -36.0,
+    min_peak_db: float = -28.0,
+    speech_words: Optional[list[TranscriptWord]] = None,
 ) -> list[AudioTransient]:
-    """Detect SFX hits, risers, and whoosh peaks via short-time RMS + spectral flux."""
+    """Detect non-speech SFX hits, risers, and whoosh peaks via Whisper word masking + non-vocal band energy."""
     with wave.open(str(audio_wav), "rb") as wf:
         sr = wf.getframerate()
         n_channels = wf.getnchannels()
@@ -365,10 +465,13 @@ def detect_audio_transients(
     hop = max(128, int(0.01 * sr))
     hann = np.hanning(win_len).astype(np.float32)
     freqs = np.fft.rfftfreq(win_len, d=1.0 / sr)
+    sub_mask = freqs < 250.0
+    high_mask = freqs > 4000.0
 
     rms_vals: list[float] = []
     flux_vals: list[float] = []
     centroids: list[float] = []
+    non_vocal_ratios: list[float] = []
     times: list[float] = []
     prev_mag: Optional[np.ndarray] = None
 
@@ -377,12 +480,15 @@ def detect_audio_transients(
         rms = float(np.sqrt(np.mean(frame * frame) + 1e-12))
         mag = np.abs(np.fft.rfft(frame * hann))
         flux = 0.0 if prev_mag is None else float(np.sum(np.maximum(0.0, mag - prev_mag)))
-        mag_sum = float(np.sum(mag) + 1e-9)
-        centroid = float(np.sum(freqs * mag) / mag_sum)
+        mag_sq = mag * mag
+        total_e = float(np.sum(mag_sq) + 1e-12)
+        non_vocal_e = float(np.sum(mag_sq[sub_mask]) + np.sum(mag_sq[high_mask]))
+        centroid = float(np.sum(freqs * mag) / (float(np.sum(mag)) + 1e-9))
         prev_mag = mag
         rms_vals.append(rms)
         flux_vals.append(flux)
         centroids.append(centroid)
+        non_vocal_ratios.append(non_vocal_e / total_e)
         times.append(scan_start + (pos + win_len * 0.5) / sr)
 
     if len(flux_vals) < 3:
@@ -393,7 +499,12 @@ def detect_audio_transients(
     norm_flux = flux_arr / (float(np.max(flux_arr)) + 1e-9)
     norm_rms = rms_arr / (float(np.max(rms_arr)) + 1e-9)
     onset_score = 0.65 * norm_flux + 0.35 * norm_rms
-    threshold = float(np.mean(onset_score) + 1.8 * np.std(onset_score))
+    threshold = float(np.mean(onset_score) + 2.4 * np.std(onset_score))
+
+    def _inside_speech(ts: float) -> bool:
+        if not speech_words:
+            return False
+        return any((w.start - 0.05) <= ts <= (w.end + 0.05) for w in speech_words)
 
     min_gap_frames = max(1, int((min_gap_ms / 1000.0) * sr / hop))
     peaks: list[int] = []
@@ -401,8 +512,14 @@ def detect_audio_transients(
         if onset_score[idx] < threshold:
             continue
         if onset_score[idx] >= onset_score[idx - 1] and onset_score[idx] >= onset_score[idx + 1]:
+            ts = times[idx]
+            if _inside_speech(ts):
+                continue
             peak_db = 20.0 * float(np.log10(max(rms_arr[idx], 1e-6)))
             if peak_db < min_peak_db:
+                continue
+            # Filter out isolated speech formants (300-3000 Hz) lacking sub-bass (<250 Hz) or high (>4 kHz) energy
+            if non_vocal_ratios[idx] < 0.35 and 250.0 <= centroids[idx] <= 4000.0:
                 continue
             if peaks and (idx - peaks[-1]) < min_gap_frames:
                 if onset_score[idx] > onset_score[peaks[-1]]:
@@ -415,12 +532,12 @@ def detect_audio_transients(
         t_sec = round(times[p], 3)
         centroid = round(centroids[p], 1)
         peak_db = round(20.0 * float(np.log10(max(rms_arr[p], 1e-6))), 2)
-        if centroid < 450.0:
+        if centroid < 250.0:
             kind = "hit"
-        elif centroid < 1800.0:
-            kind = "whoosh"
-        else:
+        elif centroid > 4000.0:
             kind = "pop"
+        else:
+            kind = "whoosh"
         results.append(
             AudioTransient(
                 timestamp_sec=t_sec,

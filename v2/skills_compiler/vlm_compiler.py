@@ -109,6 +109,25 @@ def call_gemini_vlm(
     return resp.json()["candidates"][0]["content"]["parts"][0]["text"]
 
 
+def _infer_source_nle(
+    source_url: str,
+    video_title: str,
+    transcript: list[TranscriptSegment],
+) -> Optional[str]:
+    blob = " ".join([source_url, video_title] + [s.text for s in transcript[:15]]).lower()
+    mapping = [
+        ("premiere", ("premiere pro", "premiere")),
+        ("after_effects", ("after effects",)),
+        ("davinci", ("davinci resolve", "davinci")),
+        ("capcut", ("capcut",)),
+        ("final_cut", ("final cut pro", "final cut")),
+    ]
+    for canonical, needles in mapping:
+        if any(n in blob for n in needles):
+            return canonical
+    return None
+
+
 def _ollama_vlm_chat(
     base_url: str,
     model: str,
@@ -122,15 +141,15 @@ def _ollama_vlm_chat(
         setup_imgs = [p for p in image_paths if p.name.startswith("setup_")]
         after_imgs = [p for p in image_paths if p.name.startswith("after_")]
         if setup_imgs and after_imgs:
-            chosen = [setup_imgs[-1], after_imgs[len(after_imgs) // 2]]
+            chosen = [setup_imgs[len(setup_imgs) // 2], after_imgs[-1]]
         else:
             chosen = [image_paths[0], image_paths[-1]]
     encoded = [_encode_image_b64(p) for p in chosen]
     payload = {
         "model": model,
         "stream": False,
-        "format": "json",
-        "options": {"temperature": 0.15, "num_ctx": 6144, "num_predict": 1000},
+        "format": EditingSkill.model_json_schema(),
+        "options": {"temperature": 0.1, "num_ctx": 8192, "num_predict": 1000},
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt, "images": encoded},
@@ -155,6 +174,8 @@ def call_ollama_vlm(
 
 def _build_compiler_user_prompt(
     source_url: str,
+    video_title: str,
+    expected_nle: Optional[str],
     windows: TutorialWindows,
     filtered_transcript: list[TranscriptSegment],
     keyframes: list[KeyframeSample],
@@ -164,6 +185,8 @@ def _build_compiler_user_prompt(
 ) -> str:
     payload = {
         "source_url": source_url,
+        "video_title": video_title,
+        "expected_source_nle": expected_nle,
         "fps_assumed": fps_assumed,
         "windows": windows.model_dump(),
         "transcript_slice": [
@@ -175,37 +198,20 @@ def _build_compiler_user_prompt(
             for kf in keyframes
         ],
         "audio_transients": [t.model_dump() for t in transients],
-        "required_schema_keys": list(EditingSkill.model_fields.keys()),
     }
-    example_json = {
-        "skill_id": "gaussian_blur_reveal_v1",
-        "name": "Gaussian Blur Reveal",
-        "category": "transition",
-        "source_url": source_url,
-        "source_nle": "after_effects",
-        "narrative_intent": ["scene_transition", "focus_shift"],
-        "trigger_condition": "Speaker transitions between distinct topics",
-        "anti_patterns": ["Avoid stacking on fast cuts under 500ms", "Do not obscure readable caption text"],
-        "transforms": [
-            {
-                "property": "blur_px",
-                "from_val": 18.0,
-                "to_val": 0.0,
-                "duration_ms": 400,
-                "easing": "cubic-bezier(0.42, 0, 0.58, 1)",
-            }
-        ],
-        "hold_ms": 0,
-        "audio_cues": [{"sfx_type": "riser", "offset_ms": -120, "gain_db": -16.0}],
-        "before_window_sec": windows.before_preview,
-        "after_window_sec": windows.after_preview,
-        "compiler_target": "ffmpeg_filter",
-        "implementation_notes": "Example format only; replace EVERY field with values read from TUTORIAL_EVIDENCE and images.",
-    }
-    msg = (
-        f"TUTORIAL_EVIDENCE:{json.dumps(payload, separators=(',', ':'))}\n"
-        f"FORMAT_EXAMPLE (replace all values with the actual tutorial data; read Scale/Position/duration from screenshots & transcript):{json.dumps(example_json, separators=(',', ':'))}"
+    instructions = (
+        "INSTRUCTIONS:\n"
+        "- skill_id MUST be lowercase snake_case ending in _v1 (e.g. smooth_zoom_in_v1).\n"
+        "- Read Scale and Position numbers directly from the top-left Effect Controls panel in the images (divide Premiere Scale % by 100 so 100.0 becomes 1.0).\n"
+        "- Keep after_window_sec equal to windows.after_preview from TUTORIAL_EVIDENCE unless a clearly better non-outro playback window is observed.\n"
+        "- transforms[].easing MUST ONLY be 'linear', 'spring', or 'cubic-bezier(x1, y1, x2, y2)' (NEVER 'remotion_spring' or 'remotion_interpolate').\n"
+        "- compiler_target MUST be 'remotion_spring' if any transform uses easing='spring', or 'remotion_interpolate' for 'linear' / 'cubic-bezier(...)'.\n"
+        "- If audio_transients is empty and no sound effect is spoken, set audio_cues to [].\n"
+        "- anti_patterns and narrative_intent MUST be arrays of concrete strings describing this technique."
     )
+    if expected_nle:
+        instructions += f"\n- source_nle MUST be '{expected_nle}'."
+    msg = f"TUTORIAL_EVIDENCE:{json.dumps(payload, separators=(',', ':'))}\n{instructions}"
     if prior_errors:
         msg += "\nFIX_VALIDATION_ERRORS:\n- " + "\n- ".join(prior_errors[:5])
     return msg
@@ -224,10 +230,16 @@ def _normalize_compiled_dict(
             break
     normalized["schema_version"] = EDITING_SKILL_SCHEMA_VERSION
     normalized.setdefault("source_url", source_url)
-    if normalized.get("after_window_sec") is None:
+    if normalized.get("after_window_sec") is None or normalized.get("after_window_sec") == [0.5, 15.0]:
         normalized["after_window_sec"] = windows.after_preview
     if normalized.get("before_window_sec") is None and windows.before_preview is not None:
         normalized["before_window_sec"] = windows.before_preview
+
+    raw_cues = normalized.get("audio_cues")
+    if isinstance(raw_cues, list):
+        normalized["audio_cues"] = [
+            c for c in raw_cues if not (isinstance(c, dict) and c.get("sfx_type") == "none")
+        ]
 
     for list_field in ("narrative_intent", "anti_patterns"):
         raw_list = normalized.get(list_field)
@@ -244,9 +256,32 @@ def _normalize_compiled_dict(
     return normalized
 
 
+def _validate_semantic_grounding(
+    skill: EditingSkill,
+    expected_nle: Optional[str],
+    transients: list[AudioTransient],
+    transcript: list[TranscriptSegment],
+) -> None:
+    notes_low = skill.implementation_notes.lower()
+    trig_low = skill.trigger_condition.lower()
+    if any(tok in notes_low or tok in trig_low for tok in ("example format", "replace every", "format only")):
+        raise ValueError("Boilerplate prompt instructions leaked into implementation_notes/trigger_condition.")
+    if expected_nle and skill.source_nle != expected_nle:
+        raise ValueError(
+            f"source_nle='{skill.source_nle}' contradicts detected NLE '{expected_nle}' in title/transcript."
+        )
+    transcript_blob = " ".join(s.text.lower() for s in transcript)
+    sfx_mentioned = any(k in transcript_blob for k in ("whoosh", "riser", "sound effect", "sfx", "swish", "boom", "pop sound"))
+    if not transients and not sfx_mentioned and skill.audio_cues:
+        raise ValueError(
+            "Hallucinated audio_cues rejected: zero non-speech audio_transients detected and no SFX mentioned in transcript; return audio_cues: []."
+        )
+
+
 def compile_skill_with_vlm(
     *,
     source_url: str,
+    video_title: str = "",
     windows: TutorialWindows,
     filtered_transcript: list[TranscriptSegment],
     keyframes: list[KeyframeSample],
@@ -262,13 +297,15 @@ def compile_skill_with_vlm(
     """Compile evidence via VLM into a deterministically validated EditingSkill + reference clip."""
     image_paths = [kf.path for kf in keyframes if kf.path.is_file()]
     errors: list[str] = []
-    provider = "custom_vlm"
+    expected_nle = _infer_source_nle(source_url, video_title, filtered_transcript)
 
     def _run_loop(invoke: Callable[[str, str, list[Path]], tuple[str, str]]) -> tuple[EditingSkill, str, Optional[Path]]:
         nonlocal errors
         for attempt in range(1, max_retries + 2):
             user_prompt = _build_compiler_user_prompt(
                 source_url=source_url,
+                video_title=video_title,
+                expected_nle=expected_nle,
                 windows=windows,
                 filtered_transcript=filtered_transcript,
                 keyframes=keyframes,
@@ -284,6 +321,12 @@ def compile_skill_with_vlm(
                     video_path=None,
                     reference_out_path=None,
                     max_video_sec=max_video_sec,
+                )
+                _validate_semantic_grounding(
+                    validated_no_clip,
+                    expected_nle=expected_nle,
+                    transients=transients,
+                    transcript=filtered_transcript,
                 )
                 clip_path: Optional[Path] = None
                 if video_path is not None and reference_out_dir is not None:

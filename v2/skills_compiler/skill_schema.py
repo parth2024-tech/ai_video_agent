@@ -151,6 +151,15 @@ class EditingSkill(BaseModel):
             raise ValueError(
                 "No-op skill rejected: at least one KeyframeTransform must have from_val != to_val."
             )
+        has_spring = any(t.easing == "spring" for t in self.transforms)
+        if has_spring and self.compiler_target != "remotion_spring":
+            raise ValueError(
+                f"Transforms using 'spring' easing must set compiler_target='remotion_spring', got '{self.compiler_target}'."
+            )
+        if not has_spring and self.compiler_target == "remotion_spring":
+            raise ValueError(
+                "compiler_target='remotion_spring' requires at least one transform with easing='spring' (use 'remotion_interpolate' for cubic-bezier/linear curves)."
+            )
         return self
 
 

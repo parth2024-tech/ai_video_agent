@@ -31,11 +31,54 @@ class TranscriptSegment(BaseModel):
 
 class TutorialIngestResult(BaseModel):
     source_url: str
+    video_title: str = ""
     video_path: Path
     audio_path: Path
     duration_sec: float
     source_fps: float
     transcript: list[TranscriptSegment]
+
+
+def resolve_tutorial_title(source_url: str, work_dir: Path) -> str:
+    """Resolve human title cleanly from cache, local path stem, or yt-dlp --print title."""
+    meta_file = work_dir / "source_meta.json"
+    if meta_file.is_file():
+        try:
+            import json
+
+            cached_title = str(json.loads(meta_file.read_text(encoding="utf-8")).get("title") or "").strip()
+            if cached_title:
+                return cached_title
+        except Exception:
+            pass
+
+    local_candidate = Path(source_url)
+    if local_candidate.is_file():
+        return local_candidate.stem
+
+    yt_dlp = shutil.which("yt-dlp")
+    title = ""
+    if yt_dlp:
+        try:
+            proc = subprocess.run(
+                [yt_dlp, "--no-playlist", "--no-warnings", "--print", "%(title)s", source_url],
+                capture_output=True,
+                text=True,
+                timeout=20,
+                check=False,
+            )
+            if proc.returncode == 0:
+                lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+                if lines:
+                    title = lines[-1]
+        except Exception:
+            title = ""
+
+    if title:
+        import json
+
+        meta_file.write_text(json.dumps({"source_url": source_url, "title": title}, indent=2), encoding="utf-8")
+    return title
 
 
 def probe_video_fps(video_path: Path) -> float:
@@ -206,6 +249,7 @@ def ingest_tutorial(
     audio_path = work_dir / "audio.wav"
 
     download_tutorial_video(source, video_path)
+    video_title = resolve_tutorial_title(source, work_dir)
     extract_mono_wav(video_path, audio_path)
     duration_sec = probe_video_duration(video_path)
     source_fps = probe_video_fps(video_path)
@@ -238,6 +282,7 @@ def ingest_tutorial(
 
     return TutorialIngestResult(
         source_url=source,
+        video_title=video_title,
         video_path=video_path,
         audio_path=audio_path,
         duration_sec=duration_sec,
