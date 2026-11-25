@@ -148,7 +148,8 @@ def run_v2_pipeline(
         print(f"✍️  [1/5] Planning choreography for '{topic}'...")
         plan = build_script_plan(topic)
         if out_mp4 is None:
-            out_mp4 = V2_ROOT / "out" / "rclone_v2.mp4"
+            safe_slug = "".join(c if c.isalnum() or c in "-_" else "_" for c in topic.lower().replace(" ", "_")).strip("_") or "video"
+            out_mp4 = V2_ROOT / "out" / f"{safe_slug}_v2.mp4"
 
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
     os.environ["CUDA_VISIBLE_DEVICES"] = ""

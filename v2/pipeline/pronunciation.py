@@ -39,6 +39,8 @@ _PRONUNCIATION_RULES: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bYAML\b"), "yamm-ul"),
     (re.compile(r"\bJSON\b"), "jay-son"),
     (re.compile(r"\bGUI\b"), "gooey"),
+    (re.compile(r"\bGDB\b"), "G-D-B"),
+    (re.compile(r"\bELF\b"), "E-L-F"),
     (re.compile(r"\bSTDOUT\b"), "standard out"),
     (re.compile(r"\bSTDERR\b"), "standard error"),
 ]
