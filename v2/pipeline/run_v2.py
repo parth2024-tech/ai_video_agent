@@ -186,7 +186,12 @@ def run_v2_pipeline(
             f"🎙️  [2/5] Synthesizing CPU Kokoro-82M speech (voice={voice}, speed={speed}, pause={pause_ms}ms)..."
         )
         tts = KokoroSynthesizer(voice=voice, speed=speed, pause_ms=pause_ms)
-        beats_synth, narration_wav, duration_ms = tts.synthesize_beats(plan.beats, work_dir)
+        beats_synth, narration_wav, duration_ms, calibrated_wpm = tts.synthesize_calibrated(
+            plan.beats, work_dir
+        )
+        print(
+            f"    -> Calibrated TTS: {duration_ms / 1000:.2f}s ({calibrated_wpm:.1f} WPM, speed={tts.speed:.2f})."
+        )
         if cache.enabled:
             cache.copy_into_cache("tts", tts_key, narration_wav, "narration_raw.wav")
             for sb in beats_synth:

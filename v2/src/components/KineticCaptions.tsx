@@ -44,6 +44,9 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
       : "";
   const afterText =
     phraseIdx >= 0 ? beat.display_text.slice(phraseIdx + phrase.length) : "";
+  const punctMatch = afterText.match(/^([.,!?;:]+)(.*)$/s);
+  const trailingPunct = punctMatch ? punctMatch[1] : "";
+  const restAfterText = punctMatch ? punctMatch[2] : afterText;
 
   const beatWords = words.filter((w) => w.beat_id === beat.id);
 
@@ -143,48 +146,53 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
       >
         {renderTokenizedSegment(beforeText, "pre")}
         {matchedPhrase && (
-          <span
-            className="relative ml-0.5 inline-block px-2.5 py-0.5"
-            style={{
-              transform: `scale(${boxScale})`,
-              border: `2px solid ${beat.accent_color}`,
-              backgroundColor: `${beat.accent_color}18`,
-              borderRadius: "6px",
-            }}
-          >
-            {/* Figma Corner Handles */}
+          <span className="inline-flex items-baseline whitespace-nowrap">
             <span
-              className="absolute -top-1.5 -left-1.5 h-2.5 w-2.5 bg-white"
-              style={{ border: `2px solid ${beat.accent_color}` }}
-            />
-            <span
-              className="absolute -top-1.5 -right-1.5 h-2.5 w-2.5 bg-white"
-              style={{ border: `2px solid ${beat.accent_color}` }}
-            />
-            <span
-              className="absolute -bottom-1.5 -left-1.5 h-2.5 w-2.5 bg-white"
-              style={{ border: `2px solid ${beat.accent_color}` }}
-            />
-            <span
-              className="absolute -bottom-1.5 -right-1.5 h-2.5 w-2.5 bg-white"
-              style={{ border: `2px solid ${beat.accent_color}` }}
-            />
-
-            <span className="relative z-10 text-white">
-              {renderTokenizedSegment(matchedPhrase, "hl")}
-            </span>
-
-            {/* Spring-driven laser underline */}
-            <span
-              className="absolute bottom-0 left-0 h-[4px] rounded-full"
+              className="relative ml-0.5 inline-block px-1.5 py-0.5"
               style={{
-                width: `${underlineWidthPct}%`,
-                backgroundColor: beat.accent_color,
+                transform: `scale(${boxScale})`,
+                border: `2px solid ${beat.accent_color}`,
+                backgroundColor: `${beat.accent_color}18`,
+                borderRadius: "6px",
               }}
-            />
+            >
+              {/* Figma Corner Handles */}
+              <span
+                className="absolute -top-1.5 -left-1.5 h-2.5 w-2.5 bg-white"
+                style={{ border: `2px solid ${beat.accent_color}` }}
+              />
+              <span
+                className="absolute -top-1.5 -right-1.5 h-2.5 w-2.5 bg-white"
+                style={{ border: `2px solid ${beat.accent_color}` }}
+              />
+              <span
+                className="absolute -bottom-1.5 -left-1.5 h-2.5 w-2.5 bg-white"
+                style={{ border: `2px solid ${beat.accent_color}` }}
+              />
+              <span
+                className="absolute -bottom-1.5 -right-1.5 h-2.5 w-2.5 bg-white"
+                style={{ border: `2px solid ${beat.accent_color}` }}
+              />
+
+              <span className="relative z-10 text-white">
+                {renderTokenizedSegment(matchedPhrase, "hl")}
+              </span>
+
+              {/* Spring-driven laser underline */}
+              <span
+                className="absolute bottom-0 left-0 h-[4px] rounded-full"
+                style={{
+                  width: `${underlineWidthPct}%`,
+                  backgroundColor: beat.accent_color,
+                }}
+              />
+            </span>
+            {trailingPunct && (
+              <span className="ml-0 text-slate-50">{trailingPunct}</span>
+            )}
           </span>
         )}
-        {renderTokenizedSegment(afterText, "post")}
+        {renderTokenizedSegment(restAfterText, "post")}
       </h1>
     </div>
   );

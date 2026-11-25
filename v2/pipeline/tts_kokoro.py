@@ -25,11 +25,11 @@ class SynthesizedBeat:
 def _trim_silence(
     audio: np.ndarray,
     sr: int,
-    threshold: float = 0.008,
-    pre_pad_ms: int = 20,
-    post_pad_ms: int = 30,
+    threshold: float = 0.011,
+    pre_pad_ms: int = 10,
+    post_pad_ms: int = 15,
 ) -> np.ndarray:
-    """Trim leading/trailing silence and clamp internal clause pauses to <= 70 ms."""
+    """Trim leading/trailing silence and clamp internal clause pauses to <= 40 ms."""
     if audio.size == 0:
         return audio
     above = np.flatnonzero(np.abs(audio) > threshold)
@@ -41,10 +41,10 @@ def _trim_silence(
     end = min(len(audio), int(above[-1]) + 1 + post_samples)
     trimmed = audio[start:end]
 
-    # Tighten long internal pauses (> 100 ms) down to 70 ms for 165-185 WPM pacing
+    # Tighten long internal pauses (> 70 ms) down to 40 ms for 165-185 WPM pacing
     win = int(sr * 0.010)
-    max_gap_wins = 10  # 100 ms
-    keep_gap_samples = int(sr * 0.070)
+    max_gap_wins = 7  # 70 ms
+    keep_gap_samples = int(sr * 0.040)
     n_wins = len(trimmed) // win
     if n_wins < max_gap_wins + 4:
         return trimmed
@@ -82,7 +82,7 @@ class KokoroSynthesizer:
 
     SAMPLE_RATE = 24000
     OUTPUT_RATE = 48000
-    TTS_SPEC_VERSION = "kokoro-v1.0-clean-spoken-v5"
+    TTS_SPEC_VERSION = "kokoro-v1.0-calibrated-wpm-v7"
 
     def __init__(
         self,
@@ -166,3 +166,43 @@ class KokoroSynthesizer:
         sf.write(str(narration_wav), master_48k, self.OUTPUT_RATE, subtype="PCM_24")
         total_duration_ms = max(500, cursor_ms)
         return results, narration_wav, total_duration_ms
+
+    def synthesize_calibrated(
+        self,
+        beats: list[BeatPlan],
+        out_dir: Path,
+        target_wpm: float = 175.0,
+        min_wpm: float = 165.0,
+        max_wpm: float = 185.0,
+    ) -> tuple[list[SynthesizedBeat], Path, int, float]:
+        """Synthesize beats and recalibrate Kokoro speed within [1.05, 1.26] if WPM drifts outside bounds."""
+        results, narration_wav, duration_ms = self.synthesize_beats(beats, out_dir)
+        word_count = sum(len(b.display_text.split()) for b in beats)
+        measured_wpm = word_count / max(1e-6, duration_ms / 60000.0)
+
+        if min_wpm <= measured_wpm <= max_wpm:
+            return results, narration_wav, duration_ms, measured_wpm
+
+        raw_ratio = target_wpm / max(60.0, measured_wpm)
+        new_speed = round(max(1.05, min(1.26, self.speed * raw_ratio)), 2)
+        orig_speed = self.speed
+        orig_pause = self.pause_ms
+
+        if abs(new_speed - orig_speed) < 0.01 and measured_wpm < min_wpm and self.pause_ms > 70:
+            self.pause_ms = 70
+        elif measured_wpm < min_wpm and new_speed >= 1.24 and self.pause_ms > 70:
+            # Trim inter-beat pause slightly when hitting max speed clamp on dense jargon
+            self.pause_ms = 70
+
+        if abs(new_speed - orig_speed) >= 0.01 or self.pause_ms != orig_pause:
+            print(
+                f"    -> Raw WPM={measured_wpm:.1f} outside [{min_wpm:.0f}, {max_wpm:.0f}]; "
+                f"recalibrating Kokoro speed {orig_speed:.2f} -> {new_speed:.2f} "
+                f"(pause={self.pause_ms}ms)...",
+                flush=True,
+            )
+            self.speed = new_speed
+            results, narration_wav, duration_ms = self.synthesize_beats(beats, out_dir)
+            measured_wpm = word_count / max(1e-6, duration_ms / 60000.0)
+
+        return results, narration_wav, duration_ms, measured_wpm

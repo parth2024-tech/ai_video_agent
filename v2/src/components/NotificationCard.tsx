@@ -73,13 +73,13 @@ export const NotificationCard: React.FC<NotificationCardProps> = ({ beat }) => {
       <div data-sibling-item="true" className="min-w-0 flex-1">
         <div
           data-overflow-check="true"
-          className="truncate text-[22px] font-bold text-slate-100"
+          className="truncate text-[20px] font-bold text-slate-100"
         >
           {title}
         </div>
         <div
           data-overflow-check="true"
-          className="truncate font-mono text-[18px] text-slate-300"
+          className="truncate font-mono text-[16px] text-slate-300"
         >
           {body}
         </div>

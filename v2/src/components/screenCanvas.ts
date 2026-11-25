@@ -142,25 +142,27 @@ export function drawMacBookScreen(
   ctx.font = "600 24px 'JetBrainsMono Nerd Font', monospace";
   ctx.fillText(screen.window_title, pad + 150, pad + 45);
 
-  // Metric badge (appears once command executes)
+  // Metric badge (high-luminance #F8FAFC text on translucent accent tint for mobile legibility)
   const executed = beatElapsedSec >= ENTER_FLASH_END_SEC;
   if (screen.metric_label && screen.metric_value) {
     const badgeW = 390;
     const badgeX = pad + winW - badgeW - 24;
     ctx.save();
-    ctx.globalAlpha = executed ? 1.0 : 0.35;
+    ctx.globalAlpha = executed ? 1.0 : 0.45;
     drawRoundedRect(ctx, badgeX, pad + 14, badgeW, 46, 10);
-    ctx.fillStyle = `${accent_color}1A`;
+    ctx.fillStyle = "rgba(15, 23, 42, 0.90)";
     ctx.fill();
-    ctx.strokeStyle = `${accent_color}66`;
-    ctx.lineWidth = 1.5;
+    ctx.fillStyle = `${accent_color}30`;
+    ctx.fill();
+    ctx.strokeStyle = `${accent_color}B8`;
+    ctx.lineWidth = 2;
     ctx.stroke();
 
-    ctx.fillStyle = "#94A3B8";
+    ctx.fillStyle = "#CBD5E1";
     ctx.font = "600 15px 'JetBrainsMono Nerd Font', monospace";
     ctx.fillText(screen.metric_label, badgeX + 16, pad + 42);
 
-    ctx.fillStyle = accent_color;
+    ctx.fillStyle = "#F8FAFC";
     ctx.font = "700 20px 'JetBrainsMono Nerd Font', monospace";
     ctx.textAlign = "right";
     ctx.fillText(executed ? screen.metric_value : "RUNNING", badgeX + badgeW - 16, pad + 43);

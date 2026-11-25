@@ -1,4 +1,4 @@
-"""Tech acronym & brand pronunciation normalizer for Kokoro-82M TTS."""
+"""Tech acronym, unit, CLI flag & dotfile pronunciation normalizer for Kokoro-82M TTS."""
 
 from __future__ import annotations
 
@@ -44,17 +44,99 @@ _PRONUNCIATION_RULES: list[tuple[re.Pattern[str], str]] = [
 ]
 
 # Known uppercase words that TTS already pronounces naturally as words
-_NATURAL_UPPERCASE_WORDS = {"OK", "VS", "IS", "IN", "ON", "AT", "TO", "BY", "OR", "NO", "GO", "RUST", "GIT", "BAT", "CAT", "MAC", "ZIP"}
+_NATURAL_UPPERCASE_WORDS = {
+    "OK", "VS", "IS", "IN", "ON", "AT", "TO", "BY", "OR", "NO", "GO",
+    "RUST", "GIT", "BAT", "CAT", "MAC", "ZIP", "JSON",
+}
+
+_DOTFILE_MAP = {
+    "gitignore": "dot git ignore",
+    "gitattributes": "dot git attributes",
+    "dockerignore": "dot docker ignore",
+    "npmignore": "dot N-P-M ignore",
+    "eslintrc": "dot E-S lint R-C",
+    "env": "dot E N V",
+    "zshrc": "dot Z-S-H R-C",
+    "bashrc": "dot bash R-C",
+}
+
+_UPPERCASE_LONG_FLAGS = {"json", "toml", "yaml", "xml", "csv", "html", "http", "url", "cpu", "cli"}
 
 
 def normalize_for_tts(display_text: str) -> str:
-    """Convert on-screen tech tokens into natural spoken phonetics without changing display_text."""
+    """Convert metrics, CLI flags, dotfiles, and tech acronyms into clean spoken phonetics."""
     spoken = display_text
+    protected: list[tuple[str, str]] = []
+
+    def _protect(rendered: str) -> str:
+        token = f"__PHONETIC_{len(protected)}__"
+        protected.append((token, rendered))
+        return token
+
+    # 1. Expand dotfiles (.gitignore -> dot git ignore, .env -> dot E N V)
+    def _expand_dotfile(m: re.Match[str]) -> str:
+        name = m.group(1)
+        lower = name.lower()
+        if lower in _DOTFILE_MAP:
+            return _protect(_DOTFILE_MAP[lower])
+        if len(name) <= 4:
+            return _protect("dot " + " ".join(name.upper()))
+        return _protect(f"dot {name}")
+
+    spoken = re.sub(r"(?<![A-Za-z0-9_.])\.([A-Za-z][A-Za-z0-9_-]*)\b", _expand_dotfile, spoken)
+
+    # 2. Expand long CLI flags (--json -> dash dash JSON, --fast-list -> dash dash fast list)
+    def _expand_long_flag(m: re.Match[str]) -> str:
+        parts = [p for p in m.group(1).split("-") if p]
+        rendered_parts = [
+            p.upper() if p.lower() in _UPPERCASE_LONG_FLAGS else p
+            for p in parts
+        ]
+        return _protect("dash dash " + " ".join(rendered_parts))
+
+    spoken = re.sub(r"(?<![A-Za-z0-9-])--([A-Za-z][A-Za-z0-9-]*)\b", _expand_long_flag, spoken)
+
+    # 3. Expand short CLI flags (-n -w -> dash N and dash W; -n -> dash N; -uuu -> dash U U U)
+    def _expand_short_flag_pair(m: re.Match[str]) -> str:
+        return _protect(f"dash {m.group(1).upper()} and dash {m.group(2).upper()}")
+
+    spoken = re.sub(
+        r"(?<![A-Za-z0-9-])-([A-Za-z])\s+-([A-Za-z])(?![A-Za-z0-9-])",
+        _expand_short_flag_pair,
+        spoken,
+    )
+
+    def _expand_single_short_flag(m: re.Match[str]) -> str:
+        chars = m.group(1)
+        if len(chars) == 1:
+            return _protect(f"dash {chars.upper()}")
+        return _protect("dash " + " ".join(chars.upper()))
+
+    spoken = re.sub(
+        r"(?<![A-Za-z0-9-])-([A-Za-z]{1,4})(?![A-Za-z0-9-])",
+        _expand_single_short_flag,
+        spoken,
+    )
+
+    # 4. Expand units & magnitudes (0.082s -> 0.082 seconds, 48.2 GB -> 48.2 gigabytes, 70.3k -> 70.3 thousand)
+    spoken = re.sub(r"\b(\d+(?:\.\d+)?)\s*ms\b", r"\1 milliseconds", spoken)
+    spoken = re.sub(
+        r"\b(\d+(?:\.\d+)?)s\b",
+        lambda m: f"{m.group(1)} {'second' if m.group(1) == '1' else 'seconds'}",
+        spoken,
+    )
+    spoken = re.sub(r"\b(\d+(?:\.\d+)?)\s*GB\b", r"\1 gigabytes", spoken)
+    spoken = re.sub(r"\b(\d+(?:\.\d+)?)\s*MB\b", r"\1 megabytes", spoken)
+    spoken = re.sub(r"\b(\d+(?:\.\d+)?)\s*KB\b", r"\1 kilobytes", spoken)
+    spoken = re.sub(r"\b(\d+(?:\.\d+)?)\s*TB\b", r"\1 terabytes", spoken)
+    spoken = re.sub(r"\b(\d+(?:\.\d+)?)[kK]\b", r"\1 thousand", spoken)
+    spoken = re.sub(r"\b(\d+(?:\.\d+)?)x\b", r"\1 times", spoken)
+
+    # 5. Apply brand & tech acronym rules
     for pattern, replacement in _PRONUNCIATION_RULES:
         spoken = pattern.sub(replacement, spoken)
 
-    # Hyphenate remaining 2..5 letter uppercase acronyms (e.g. XDG -> X-D-G),
-    # and lowercase 6+ letter uppercase words (e.g. SUSPEND -> suspend) so TTS reads them smoothly.
+    # 6. Hyphenate remaining 2..5 letter acronyms (XDG -> X-D-G) & lowercase 6+ caps words (SUSPEND -> suspend)
     def _normalize_remaining_upper(match: re.Match[str]) -> str:
         tok = match.group(0)
         if tok in _NATURAL_UPPERCASE_WORDS:
@@ -63,17 +145,24 @@ def normalize_for_tts(display_text: str) -> str:
             return tok.lower()
         return "-".join(tok)
 
-    spoken = re.sub(r"(?<![A-Za-z0-9-])([A-Z]{2,})(?![A-Za-z0-9-])", _normalize_remaining_upper, spoken)
+    spoken = re.sub(
+        r"(?<![A-Za-z0-9_-])([A-Z]{2,})(?![A-Za-z0-9_-])",
+        _normalize_remaining_upper,
+        spoken,
+    )
+
+    for token, rendered in protected:
+        spoken = spoken.replace(token, rendered)
     return spoken
 
 
 def find_unnormalized_acronyms(display_text: str, spoken_text: str) -> list[str]:
     """Return any uppercase tech acronyms present verbatim in spoken_text that should be normalized."""
     flagged: list[str] = []
-    for match in re.finditer(r"(?<![A-Za-z0-9-])([A-Z]{2,}[0-9]*)(?![A-Za-z0-9-])", display_text):
+    for match in re.finditer(r"(?<![A-Za-z0-9_-])([A-Z]{2,}[0-9]*)(?![A-Za-z0-9_-])", display_text):
         tok = match.group(1)
         if tok in _NATURAL_UPPERCASE_WORDS:
             continue
-        if re.search(rf"(?<![A-Za-z0-9-]){re.escape(tok)}(?![A-Za-z0-9-])", spoken_text):
+        if re.search(rf"(?<![A-Za-z0-9_-]){re.escape(tok)}(?![A-Za-z0-9_-])", spoken_text):
             flagged.append(tok)
     return flagged

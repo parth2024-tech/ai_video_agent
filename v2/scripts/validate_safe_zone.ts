@@ -239,6 +239,15 @@ export async function validateTimelineAndSafeZone(options: {
             );
           }
         }
+        if (is3dBeat && domReport.notificationRect) {
+          const chassisBottom = (geomReport!.chassisRect ?? geomReport!.deviceRect).bottom;
+          const maxAllowedBottom = domReport.notificationRect.top - 12;
+          if (chassisBottom > maxAllowedBottom) {
+            throw new Error(
+              `Beat ${beat.id} (${beat.camera_mode}, ${sample.label}) chassis bottom (${chassisBottom.toFixed(1)}px) overlaps NotificationCard (${domReport.notificationRect.top.toFixed(1)}px, max=${maxAllowedBottom.toFixed(1)}px)!`,
+            );
+          }
+        }
         if (is3dBeat && beat.camera_mode === "SCREEN_FOCUS" && sample.label === "wrap") {
           const widthPct = geomReport!.screenWidthRatio * 100;
           if (widthPct > screenFocusMaxWidthPct) screenFocusMaxWidthPct = widthPct;

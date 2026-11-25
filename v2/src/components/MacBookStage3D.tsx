@@ -39,6 +39,7 @@ export type GeometryTelemetry = {
   beatId: number;
   cameraMode: Beat["camera_mode"];
   deviceRect: Rect2D;
+  chassisRect: Rect2D;
   outOfFrameCorners: number;
   screenRect: Rect2D;
   screenWidthRatio: number;
@@ -150,6 +151,7 @@ const LocalPbrLaptopStage: React.FC<{
   const [assetsReady, setAssetsReady] = useState(false);
   const [laptopScene, setLaptopScene] = useState<THREE.Group | null>(null);
   const screenMeshRef = useRef<THREE.Mesh | null>(null);
+  const chassisMeshRef = useRef<THREE.Mesh | null>(null);
   const laptopRootRef = useRef<THREE.Group | null>(null);
   const renderHandleRef = useRef<number | null>(null);
   const lastStateKeyRef = useRef<string | null>(null);
@@ -210,9 +212,14 @@ const LocalPbrLaptopStage: React.FC<{
               toneMapped: false,
             });
             screenMeshRef.current = obj;
-          } else if (obj.material instanceof THREE.MeshStandardMaterial) {
-            obj.material.envMapIntensity = 0.48;
-            obj.material.needsUpdate = true;
+          } else {
+            if (obj.name === "ChassisBase") {
+              chassisMeshRef.current = obj;
+            }
+            if (obj.material instanceof THREE.MeshStandardMaterial) {
+              obj.material.envMapIntensity = 0.48;
+              obj.material.needsUpdate = true;
+            }
           }
         });
 
@@ -308,6 +315,22 @@ const LocalPbrLaptopStage: React.FC<{
       viewportW,
       viewportH,
     );
+    let chassisRect = deviceRect;
+    if (chassisMeshRef.current) {
+      const cBox = new THREE.Box3().setFromObject(chassisMeshRef.current);
+      const cCorners = [
+        new THREE.Vector3(cBox.min.x, cBox.min.y, cBox.min.z),
+        new THREE.Vector3(cBox.min.x, cBox.min.y, cBox.max.z),
+        new THREE.Vector3(cBox.min.x, cBox.max.y, cBox.min.z),
+        new THREE.Vector3(cBox.min.x, cBox.max.y, cBox.max.z),
+        new THREE.Vector3(cBox.max.x, cBox.min.y, cBox.min.z),
+        new THREE.Vector3(cBox.max.x, cBox.min.y, cBox.max.z),
+        new THREE.Vector3(cBox.max.x, cBox.max.y, cBox.min.z),
+        new THREE.Vector3(cBox.max.x, cBox.max.y, cBox.max.z),
+      ];
+      chassisRect = projectBoxToRect(cCorners, camera, viewportW, viewportH).rect;
+    }
+
     const screenWidthRatio = screenRect.width / viewportW;
     const effectiveTextHeightPx =
       (TERMINAL_BASE_FONT_PX * screenRect.height) / SCREEN_TEX_H;
@@ -317,6 +340,7 @@ const LocalPbrLaptopStage: React.FC<{
       beatId: beat.id,
       cameraMode: beat.camera_mode,
       deviceRect,
+      chassisRect,
       outOfFrameCorners,
       screenRect,
       screenWidthRatio,
@@ -479,35 +503,35 @@ export const MacBookStage3D: React.FC<MacBookStage3DProps> = ({
 
   if (beat.camera_mode === "SCREEN_FOCUS") {
     camX = interpolate(camSpring, [0, 1], [-0.45, 0.0]);
-    camY = interpolate(camSpring, [0, 1], [1.72, 1.24]);
-    camZ = interpolate(camSpring, [0, 1], [10.8, 9.85]);
+    camY = interpolate(camSpring, [0, 1], [1.45, 1.04]);
+    camZ = interpolate(camSpring, [0, 1], [10.8, 10.25]);
     fov = 34;
-    lookAt = [0, 0.72, -0.18];
+    lookAt = [0, -0.02, -0.18];
     targetRotX = interpolate(camSpring, [0, 1], [0.09, 0.04]);
     targetRotY = interpolate(camSpring, [0, 1], [-0.14, 0.01]);
   } else if (beat.camera_mode === "KEYBOARD_MACRO") {
-    camX = interpolate(camSpring, [0, 1], [0.65, 0.24]);
-    camY = interpolate(camSpring, [0, 1], [2.78, 2.38]);
-    camZ = interpolate(camSpring, [0, 1], [11.0, 9.95]);
+    camX = interpolate(camSpring, [0, 1], [0.60, 0.22]);
+    camY = interpolate(camSpring, [0, 1], [2.25, 1.98]);
+    camZ = interpolate(camSpring, [0, 1], [12.4, 11.8]);
     fov = 33;
-    lookAt = [0, 0.68, 0.36];
+    lookAt = [0, -0.18, 0.36];
     targetRotX = interpolate(camSpring, [0, 1], [0.14, 0.10]);
-    targetRotY = interpolate(camSpring, [0, 1], [0.36, 0.16]);
+    targetRotY = interpolate(camSpring, [0, 1], [0.34, 0.16]);
   } else if (beat.camera_mode === "WIDE_DESK") {
     camX = 0;
     camY = interpolate(camSpring, [0, 1], [2.10, 2.38]);
     camZ = interpolate(camSpring, [0, 1], [12.2, 13.8]);
     fov = 32;
-    lookAt = [0, 0.04, 0.18];
+    lookAt = [0, -0.08, 0.18];
     targetRotX = 0.08;
     targetRotY = interpolate(camSpring, [0, 1], [-0.28, 0.0]);
   } else {
     // HERO_ISOMETRIC: bold 3/4 tilted hero angle seated between captions and NotificationCard
     camX = interpolate(camSpring, [0, 1], [-0.45, 0.0]);
-    camY = interpolate(camSpring, [0, 1], [2.42, 2.15]);
-    camZ = interpolate(camSpring, [0, 1], [12.6, 11.6]);
+    camY = interpolate(camSpring, [0, 1], [2.25, 1.95]);
+    camZ = interpolate(camSpring, [0, 1], [13.0, 12.2]);
     fov = 32;
-    lookAt = [0, 0.22, 0.15];
+    lookAt = [0, -0.18, 0.15];
     targetRotX = 0.10;
     targetRotY = interpolate(camSpring, [0, 1], [-0.56, -0.36]);
   }

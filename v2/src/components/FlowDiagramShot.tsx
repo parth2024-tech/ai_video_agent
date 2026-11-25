@@ -28,9 +28,9 @@ export const FlowDiagramShot: React.FC<FlowDiagramShotProps> = ({
   const opacity = interpolate(enterSpring, [0, 1], [0, 1]);
   const translateY = interpolate(enterSpring, [0, 1], [16, 0]);
 
-  const targetPct = beat.screen.progress_pct ?? 94;
-  const progressRatio = Math.min(1, beatElapsedSec / 1.45);
-  const progressPct = Math.max(4, Math.round(progressRatio * targetPct));
+  const beatDurationSec = Math.max(1.2, (beat.end_ms - beat.start_ms) / 1000);
+  const progressRatio = Math.min(1, beatElapsedSec / (beatDurationSec * 0.88));
+  const progressPct = Math.min(100, Math.round(progressRatio * 100));
 
   const leftLine = beat.screen.lines[0] ?? {
     label: "INPUT",

@@ -1,8 +1,9 @@
-"""Deterministic Fact, Grounding & Retention Critic for generated VideoTimelineV2 scripts."""
+"""Deterministic Fact, Grounding, Retention & Anti-Slop Critic for VideoTimelineV2 scripts."""
 
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 
 from pydantic import ValidationError
@@ -14,10 +15,37 @@ from v2.pipeline.script_planner import ScriptPlan
 BOILERPLATE_INTRO_RE = re.compile(
     r"(?i)(?:^\s*(?:meet|introducing|welcome\s+to|discover)\b|\bis\s+an\s+open[- ]source\b)"
 )
+ACADEMIC_SLOP_RE = re.compile(
+    r"(?i)\b(?:demonstrates superior performance|superior performance|seamless integration|comprehensive (?:suite|solution)|delve into|harness the power|unleash|revolutionize|game[- ]changer|cutting[- ]edge)\b"
+)
+CTA_RE = re.compile(
+    r"(?i)\b(?:try|run|install|star|comment|save|grab|check out|clone|cargo|brew|npm|pip|today|now)\b"
+)
 COMMAND_FLAG_RE = re.compile(r"(?<!\w)(--?[A-Za-z][A-Za-z0-9-]*)")
 NUMERIC_CLAIM_RE = re.compile(
     r"\b(\d[\d,]*(?:\.\d+)?)\s*(ms|s|sec|seconds|MB/s|GB/s|KB/s|MB|GB|KB|TB|x|%|k|K|\+|files|lines|themes|languages|stars)?\b"
 )
+BANNED_PLACEHOLDERS = (
+    "flow diagram",
+    "input -> pipe",
+    "input → pipe",
+    "hero shot",
+    "hero isometric",
+    "screen focus",
+    "keyboard macro",
+    "wide desk",
+    "grounded detail",
+    "grounded summary",
+    "feature active",
+    "pipe active",
+    "short title",
+)
+STOPWORDS = {
+    "this", "that", "with", "from", "your", "into", "over", "than", "then",
+    "they", "them", "have", "when", "what", "which", "while", "where", "very",
+    "more", "most", "just", "only", "also", "across", "every", "each", "both",
+    "make", "makes", "made", "fast", "faster", "clean", "cleanly", "code", "tool",
+}
 
 
 @dataclass
@@ -38,23 +66,55 @@ def _command_corpus(facts: RepoFacts) -> str:
 
 def _number_is_grounded(raw_num: str, unit: str, facts: RepoFacts) -> bool:
     num_clean = raw_num.replace(",", "")
-    # Small structural integers without units (0, 1) are allowed in prose ("1 command", "exit 0")
     if not unit and num_clean in {"0", "1"}:
         return True
 
     verified = {v.lower().replace(",", "") for v in facts.verified_numbers}
-    token_full = f"{num_clean}{unit}".lower()
-    if token_full in verified or num_clean in verified:
-        return True
-    if f"{raw_num}{unit}".lower() in facts.readme_excerpt.lower():
-        return True
-    if unit and f"{num_clean} {unit}".lower() in facts.readme_excerpt.lower():
-        return True
-    return False
+    excerpt_low = facts.readme_excerpt.lower()
+    bench_low = " ".join(facts.benchmarks_and_numbers).lower()
+    unit_low = unit.lower()
+
+    if unit_low in {"s", "sec", "seconds"}:
+        if (
+            f"{num_clean}s" in verified
+            or f"{num_clean} s" in excerpt_low
+            or f"{num_clean} sec" in excerpt_low
+            or f"{num_clean} seconds" in excerpt_low
+            or f"{num_clean}s" in bench_low
+        ):
+            return True
+        return False
+
+    if unit_low in {"x", "ms", "mb/s", "gb/s", "kb/s", "mb", "gb", "kb", "tb", "%", "k"}:
+        token_full = f"{num_clean}{unit_low}"
+        return (
+            token_full in verified
+            or token_full in excerpt_low
+            or token_full in bench_low
+            or f"{num_clean} {unit_low}" in excerpt_low
+        )
+
+    token_full = f"{num_clean}{unit_low}"
+    return (
+        token_full in verified
+        or num_clean in verified
+        or f"{raw_num}{unit}".lower() in excerpt_low
+    )
+
+
+def _content_tokens(text: str, repo_name: str) -> set[str]:
+    repo_l = repo_name.lower()
+    tokens: set[str] = set()
+    for raw in re.findall(r"[A-Za-z0-9_.-]{4,}", text.lower()):
+        cleaned = raw.strip(".,!?;:'\"()-")
+        if len(cleaned) < 4 or cleaned in STOPWORDS or cleaned == repo_l:
+            continue
+        tokens.add(cleaned)
+    return tokens
 
 
 def evaluate_script_plan(plan: ScriptPlan, facts: RepoFacts) -> CriticResult:
-    """Validate schema, strict repo grounding, WPM word budget, hook discipline, and pronunciation."""
+    """Validate schema, strict repo grounding, WPM word budget, anti-slop, and semantic alignment."""
     violations: list[str] = []
 
     try:
@@ -87,6 +147,19 @@ def evaluate_script_plan(plan: ScriptPlan, facts: RepoFacts) -> CriticResult:
             violations.append(
                 f"Beat 1 uses banned boilerplate intro phrasing: '{beats[0].display_text}'."
             )
+        last_beat = beats[-1]
+        cta_blob = " ".join(
+            [
+                last_beat.display_text,
+                last_beat.notification.title if last_beat.notification else "",
+                last_beat.notification.body if last_beat.notification else "",
+                last_beat.screen.command,
+            ]
+        )
+        if not CTA_RE.search(cta_blob):
+            violations.append(
+                f"Final Beat {last_beat.id} must include a clear closing CTA (star/try/install/comment/run)."
+            )
 
     shot_types = {b.shot_type for b in beats}
     if len(shot_types) < 2:
@@ -106,10 +179,24 @@ def evaluate_script_plan(plan: ScriptPlan, facts: RepoFacts) -> CriticResult:
     allowed_bins = {b.lower() for b in facts.binary_names}
     installer_bins = {"cargo", "brew", "apt", "pip", "npm", "npx", "curl", "git", "go"}
 
+    row_detail_beat_presence: Counter[str] = Counter()
+    notif_body_counts: Counter[str] = Counter()
+    seen_line_signatures: dict[tuple[tuple[str, str], ...], int] = {}
+
     for b in beats:
         if b.highlight_phrase.lower() not in b.display_text.lower():
             violations.append(
                 f"Beat {b.id}: highlight_phrase '{b.highlight_phrase}' is not a substring of display_text."
+            )
+
+        if ACADEMIC_SLOP_RE.search(b.display_text):
+            violations.append(
+                f"Beat {b.id}: contains stiff academic/AI-slop phrasing; use crisp spoken developer words."
+            )
+
+        if re.search(r"[\[\]\\|`]", b.display_text):
+            violations.append(
+                f"Beat {b.id}: display_text must be natural spoken prose without raw regex brackets, pipes, or backticks ('{b.display_text}')."
             )
 
         # CLI grounding
@@ -140,7 +227,99 @@ def evaluate_script_plan(plan: ScriptPlan, facts: RepoFacts) -> CriticResult:
                             f"Beat {b.id}: ungrounded CLI flag '{flag}' in '{cmd}' not present in README/cli_commands."
                         )
 
-        # Numeric benchmark & spec grounding across copy + screen UI + notification
+        # Explicit flags or companion pipes mentioned in Beat narration MUST appear in screen.command
+        spoken_flags = re.findall(r"(?<!\w)(--[A-Za-z][A-Za-z0-9-]+|-[A-Za-z])\b", b.display_text)
+        for sf in spoken_flags:
+            if sf.lower() not in cmd.lower():
+                violations.append(
+                    f"Beat {b.id}: display_text cites flag '{sf}', so screen.command ('{cmd}') must include '{sf}'."
+                )
+
+        # Placeholder ban & bare badge/float check
+        ui_strings = [
+            ("eyebrow", b.eyebrow),
+            ("metric_label", b.screen.metric_label or ""),
+            ("metric_value", b.screen.metric_value or ""),
+            ("subtitle", b.screen.subtitle or ""),
+            ("notification.title", b.notification.title if b.notification else ""),
+            ("notification.body", b.notification.body if b.notification else ""),
+        ]
+        for idx, line in enumerate(b.screen.lines):
+            ui_strings.append((f"screen.lines[{idx}].label", line.label))
+            ui_strings.append((f"screen.lines[{idx}].detail", line.detail))
+
+        for fname, text in ui_strings:
+            low = text.strip().lower()
+            if not low:
+                continue
+            for ph in BANNED_PLACEHOLDERS:
+                if ph in low:
+                    violations.append(
+                        f"Beat {b.id} ({fname}): leaked placeholder string '{ph}' in '{text}'."
+                    )
+
+        mv = (b.screen.metric_value or "").strip()
+        if mv and (re.fullmatch(r"\d", mv) or re.fullmatch(r"\d+\.\d+", mv)):
+            violations.append(
+                f"Beat {b.id} (metric_value): bare numeric badge '{mv}' lacks unit/context label."
+            )
+        for idx, line in enumerate(b.screen.lines):
+            d_clean = line.detail.strip()
+            if re.fullmatch(r"\d", d_clean) or re.fullmatch(r"\d+\.\d+", d_clean):
+                violations.append(
+                    f"Beat {b.id} (screen.lines[{idx}].detail): uncontextualized bare number '{d_clean}'."
+                )
+            d_low = d_clean.lower()
+            if d_low.startswith("cmd: ") or (
+                facts.repo_name.lower() in d_low and d_low.endswith(" mode")
+            ):
+                violations.append(
+                    f"Beat {b.id} (screen.lines[{idx}].detail): synthetic boilerplate row '{d_clean}'; write real CLI telemetry."
+                )
+
+        if b.notification and b.notification.body.strip():
+            notif_body_counts[b.notification.body.strip().lower()] += 1
+
+        # Cross-beat row signature & detail repetition tracking
+        sig = tuple((l.label.strip().lower(), l.detail.strip().lower()) for l in b.screen.lines)
+        if sig in seen_line_signatures:
+            violations.append(
+                f"Beat {b.id}: shares identical screen.lines rows with Beat {seen_line_signatures[sig]}."
+            )
+        else:
+            seen_line_signatures[sig] = b.id
+
+        unique_details_in_beat = {
+            l.detail.strip().lower()
+            for l in b.screen.lines
+            if len(l.detail.strip()) >= 3
+        }
+        for d in unique_details_in_beat:
+            row_detail_beat_presence[d] += 1
+
+        # Semantic token overlap between narration and command/UI
+        narration_tokens = _content_tokens(b.display_text, facts.repo_name)
+        if narration_tokens:
+            ui_blob = " ".join(
+                [
+                    cmd,
+                    b.screen.subtitle or "",
+                    b.screen.metric_value or "",
+                    b.notification.title if b.notification else "",
+                    b.notification.body if b.notification else "",
+                    *(l.label + " " + l.detail for l in b.screen.lines),
+                ]
+            ).lower()
+            has_overlap = any(
+                tok in ui_blob or (len(tok) >= 5 and tok[:4] in ui_blob)
+                for tok in narration_tokens
+            )
+            if not has_overlap:
+                violations.append(
+                    f"Beat {b.id}: screen/notification shares zero key semantic tokens with display_text ({sorted(narration_tokens)[:5]})."
+                )
+
+        # Numeric benchmark & spec grounding
         texts_to_check = [
             ("display_text", b.display_text),
             ("metric_value", b.screen.metric_value or ""),
@@ -167,6 +346,18 @@ def evaluate_script_plan(plan: ScriptPlan, facts: RepoFacts) -> CriticResult:
         if unnorm:
             violations.append(
                 f"Beat {b.id}: unnormalized acronyms in spoken_text {unnorm}; run normalize_for_tts()."
+            )
+
+    for detail_val, beat_count in row_detail_beat_presence.items():
+        if beat_count > 2:
+            violations.append(
+                f"Recycled terminal row detail '{detail_val}' repeats across {beat_count} beats (max 2 allowed)."
+            )
+
+    for body_val, body_count in notif_body_counts.items():
+        if body_count > 2:
+            violations.append(
+                f"Recycled notification.body '{body_val}' repeats across {body_count} beats (max 2 allowed)."
             )
 
     return CriticResult(

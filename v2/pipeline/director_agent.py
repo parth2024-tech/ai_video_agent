@@ -19,7 +19,15 @@ from pydantic import ValidationError
 from v2.pipeline.cache import StageCache, sha256_json
 from v2.pipeline.pronunciation import normalize_for_tts
 from v2.pipeline.repo_ingestor import RepoFacts
-from v2.pipeline.script_critic import evaluate_script_plan
+from v2.pipeline.script_critic import (
+    ACADEMIC_SLOP_RE,
+    BOILERPLATE_INTRO_RE,
+    CTA_RE,
+    NUMERIC_CLAIM_RE,
+    _content_tokens,
+    _number_is_grounded,
+    evaluate_script_plan,
+)
 from v2.pipeline.script_planner import (
     BeatPlan,
     NotificationSpec,
@@ -28,9 +36,10 @@ from v2.pipeline.script_planner import (
     ScriptPlan,
 )
 
-DIRECTOR_SPEC_VERSION = "director-agent-v6"
+DIRECTOR_SPEC_VERSION = "director-agent-v16"
 
-DEFAULT_ACCENTS = ["#00F0FF", "#10B981", "#38BDF8", "#FB7185", "#FBBF24", "#00F0FF"]
+DEFAULT_ACCENTS = ["#00F0FF", "#10B981", "#38BDF8", "#FB7185", "#FBBF24", "#22D3EE"]
+BANNED_PURPLE_HEX = {"#6366F1", "#7C3AED", "#8B5CF6", "#A855F7", "#9333EA", "#4F46E5"}
 VALID_SCREEN_MODES = {
     "terminal_remotes",
     "cloud_transfer",
@@ -162,18 +171,24 @@ def _call_groq(api_key: str, system_prompt: str, user_prompt: str) -> str:
     return resp.json()["choices"][0]["message"]["content"]
 
 
-def _call_ollama(base_url: str, model: str, system_prompt: str, user_prompt: str) -> str:
+def _call_ollama(
+    base_url: str,
+    model: str,
+    system_prompt: str,
+    user_prompt: str,
+    temperature: float = 0.25,
+    assistant_prefix: str = "{",
+) -> str:
     url = f"{base_url}/api/chat"
-    prefix = "{"
     payload = {
         "model": model,
         "stream": False,
         "think": False,
-        "options": {"temperature": 0.22, "num_ctx": 2560, "num_predict": 1100},
+        "options": {"temperature": temperature, "num_ctx": 2560, "num_predict": 1400},
         "messages": [
             {"role": "system", "content": f"/no_think\n{system_prompt}"},
             {"role": "user", "content": user_prompt},
-            {"role": "assistant", "content": prefix},
+            {"role": "assistant", "content": assistant_prefix},
         ],
     }
     resp = httpx.post(url, json=payload, timeout=120.0)
@@ -183,7 +198,14 @@ def _call_ollama(base_url: str, model: str, system_prompt: str, user_prompt: str
     resp.raise_for_status()
     msg = resp.json().get("message", {})
     body = str(msg.get("content") or msg.get("thinking") or "")
-    return body if body.lstrip().startswith("{") else (prefix + body)
+    stripped = body.lstrip()
+    if assistant_prefix == "{":
+        return body if stripped.startswith("{") else (assistant_prefix + body)
+    if assistant_prefix.endswith("[") and stripped.startswith("["):
+        return assistant_prefix[:-1] + stripped
+    if stripped.startswith(assistant_prefix):
+        return body
+    return assistant_prefix + body
 
 
 def _clip_words(text: str, max_len: int = 58) -> str:
@@ -195,23 +217,68 @@ def _clip_words(text: str, max_len: int = 58) -> str:
 
 
 def _prioritized_numbers(facts: RepoFacts) -> list[str]:
-    bench_nums = re.findall(r"\b\d[\d,]*(?:\.\d+)?[kKmMxXs%]*\b", " ".join(facts.benchmarks_and_numbers))
+    unit_re = r"\b\d[\d,]*(?:\.\d+)?\s*(?:ms|s|x|%|k|K|M|GB|MB|KB|TB|GHz|MHz|MB/s|GB/s)\b"
+    bench_nums = re.findall(unit_re, " ".join(facts.benchmarks_and_numbers))
+    extra_nums = [v for v in facts.verified_numbers if re.match(rf"^{unit_re}$", v.strip())]
     out: list[str] = []
-    for tok in ([facts.stars_display] if facts.stars_display else []) + bench_nums + facts.verified_numbers:
-        if tok and len(tok) <= 10 and tok not in out:
-            out.append(tok)
-    return out[:20]
+    for tok in ([facts.stars_display] if facts.stars_display else []) + bench_nums + extra_nums:
+        clean = " ".join(tok.split())
+        if clean and len(clean) <= 12 and clean not in out:
+            out.append(clean)
+    return out[:16]
 
 
-def _build_storyboard_prompts(facts: RepoFacts, prior_violations: list[str]) -> tuple[str, str]:
-    sys_prompt = """Generate a 6-beat developer video storyboard (JSON only).
+def _build_storyboard_patch_prompts(
+    facts: RepoFacts,
+    draft_beats: list[dict[str, Any]],
+    prior_violations: list[str],
+) -> tuple[str, str]:
+    sys_prompt = """Patch ONLY the failing beats in the existing 6-beat storyboard (JSON only).
 RULES:
-1) 6 or 7 beats (id 1..N). Total display_text words across ALL beats MUST be 78..92:
+- Beat 1 MUST be 7-10 words.
+- Beats 2..6 MUST be 14-16 everyday spoken words EACH so ALL 6 beats total 80..92 words.
+- Plain spoken English ONLY in display_text: NEVER paste literal shell commands, quotes around CLI pipes, '[', ']', '\\', or '|' in display_text (keep CLI commands solely in "command").
+- Beat 6 MUST end with a closing CTA (Install/Run/Try/Star...).
+- Every number MUST appear verbatim in verified_numbers with units (otherwise use non-numeric text like "Rust SIMD").
+- highlight_phrase MUST be an exact 1-3 word substring inside your edited display_text."""
+    compact_beats = [
+        {
+            "id": int(b.get("id") or i + 1),
+            "words": len(str(b.get("display_text") or "").split()),
+            "display_text": b.get("display_text"),
+            "highlight_phrase": b.get("highlight_phrase"),
+            "metric_value": b.get("metric_value"),
+        }
+        for i, b in enumerate(draft_beats)
+    ]
+    total_w = sum(int(x["words"]) for x in compact_beats)
+    usr_prompt = (
+        f"CURRENT_BEATS (total={total_w}w, need 80..92w):{json.dumps(compact_beats, separators=(',', ':'))}\n"
+        f"VERIFIED_NUMBERS:{json.dumps(_prioritized_numbers(facts))}\n"
+        f"CLI:{json.dumps(facts.cli_commands[:6])}\n"
+        f"ERRORS:\n- " + "\n- ".join(prior_violations[:6]) + "\n"
+        'OUTPUT JSON ONLY (rewrite EVERY beat that has errors or <14 words on Beats 2..6 as a 14-16 word two-clause sentence joined by while/so/and): '
+        '{"patches":[{"id":3,"display_text":"It searches large trees cleanly while skipping build outputs so your results appear almost immediately.","highlight_phrase":"skipping build outputs","metric_value":"Rust SIMD"}]}'
+    )
+    return sys_prompt, usr_prompt
+
+
+def _build_storyboard_prompts(
+    facts: RepoFacts,
+    prior_violations: list[str],
+    prior_beats: Optional[list[dict[str, Any]]] = None,
+) -> tuple[str, str]:
+    sys_prompt = """Generate a crisp 6-beat developer video storyboard (JSON only).
+RULES:
+1) Exactly 6 beats (id 1..6). Total display_text words across ALL 6 beats MUST be 78..92:
    - Beat 1: crisp 7-10 word hook (NEVER "Meet", "Introducing", "Discover", or "open-source").
-   - Beats 2..N: 13-16 words EACH (write complete 2-clause developer sentences, never 8-word fragments!).
-2) Shot mix: Beat 1 shot_type="kinetic_hook"/camera_mode="HERO_ISOMETRIC"; Beat 2 shot_type="flow_diagram"/camera_mode="SCREEN_FOCUS"; Beats 3..6 shot_type="laptop_3d" varying KEYBOARD_MACRO, SCREEN_FOCUS, HERO_ISOMETRIC, WIDE_DESK.
-3) GROUNDING: Every command MUST be copied verbatim from cli_commands. Every number MUST appear verbatim in verified_numbers (never round "0.082s" -> "0.08s"). Otherwise avoid numbers and use text labels ("Rust SIMD", "Git Aware").
-4) highlight_phrase MUST be an exact 1-3 word substring inside that beat's display_text."""
+   - Beats 2..6: write 14-16 everyday words EACH using a TWO-CLAUSE sentence (e.g. "... while ... so ...")! Plain spoken English ONLY: NEVER paste '[', ']', '\\', '|', or backticks in display_text (keep flags/pipes solely in "command").
+   - Beat 6: MUST be a closing CTA ("Install...", "Run...", "Try...", or "Star...").
+2) Shot mix: Beat 1 shot_type="kinetic_hook"/HERO_ISOMETRIC; Beat 2 shot_type="flow_diagram"/SCREEN_FOCUS; Beat 3 KEYBOARD_MACRO, Beat 4 SCREEN_FOCUS, Beat 5 HERO_ISOMETRIC, Beat 6 WIDE_DESK (all laptop_3d).
+3) SEMANTIC + COMMAND GROUNDING:
+   - Every command MUST come verbatim from cli_commands (or documented binary+flags) AND match what that beat's display_text talks about (e.g. if narration says "--json", command MUST have "--json").
+   - Every number MUST appear verbatim in verified_numbers with units (e.g. "61.5k" ONLY if present in verified_numbers; NEVER guess unverified speeds/times like "0.082s", "0.1s", "8", or "5.2"). Otherwise use non-numeric labels ("Rust CLI", "Git Aware").
+4) highlight_phrase MUST be an exact 1-3 word substring inside display_text. Never use purple hex colors."""
 
     compact_facts = {
         "repo": facts.repo_name,
@@ -229,14 +296,22 @@ RULES:
         '{"id":1,"eyebrow":"01 / HOOK","shot_type":"kinetic_hook","camera_mode":"HERO_ISOMETRIC","accent_color":"#00F0FF",'
         '"display_text":"Stop wasting time waiting on slow recursive searches.","highlight_phrase":"recursive searches",'
         f'"command":"{facts.cli_commands[0] if facts.cli_commands else facts.binary_names[0]}","metric_label":"STARS","metric_value":"{facts.stars_display or facts.primary_language}","subtitle":"Fast CLI"}},'
-        '{"id":2,"eyebrow":"02 / FLOW","shot_type":"flow_diagram","camera_mode":"SCREEN_FOCUS","accent_color":"#10B981",'
+        '{"id":2,"eyebrow":"02 / PARALLEL","shot_type":"flow_diagram","camera_mode":"SCREEN_FOCUS","accent_color":"#10B981",'
         '"display_text":"It scans huge codebases in parallel while automatically skipping every file matched by your ignore rules.",'
-        f'"highlight_phrase":"skipping every file","command":"{facts.cli_commands[1] if len(facts.cli_commands) > 1 else facts.binary_names[0]}","metric_label":"ENGINE","metric_value":"{facts.primary_language}","subtitle":"Feature active"}}'
+        f'"highlight_phrase":"skipping every file","command":"{facts.cli_commands[1] if len(facts.cli_commands) > 1 else facts.binary_names[0]}","metric_label":"ENGINE","metric_value":"{facts.primary_language}","subtitle":"Ignore rules applied"}}'
         ']}'
     )
     feedback = ""
     if prior_violations:
         feedback = "\nFIX THESE EXACT ERRORS:\n- " + "\n- ".join(prior_violations[:6])
+    if prior_beats:
+        short_ids = [
+            f"Beat {b.get('id')} ({len(str(b.get('display_text') or '').split())}w)"
+            for b in prior_beats
+            if isinstance(b, dict) and int(b.get("id") or 0) > 1 and len(str(b.get("display_text") or "").split()) < 14
+        ]
+        if short_ids:
+            feedback += f"\nREWRITE {', '.join(short_ids)} AS FULL 15-WORD TWO-CLAUSE SENTENCES SO TOTAL REACHES 82..92 WORDS!"
 
     usr_prompt = f"FACTS:{json.dumps(compact_facts, separators=(',', ':'))}\nSCHEMA (output 6-7 full beats totaling 78-92 words):{schema}{feedback}"
     return sys_prompt, usr_prompt
@@ -246,40 +321,58 @@ def _build_screen_prompts(
     facts: RepoFacts,
     storyboard_beats: list[dict[str, Any]],
     prior_violations: list[str],
+    used_details: Optional[list[str]] = None,
 ) -> tuple[str, str]:
-    sys_prompt = """Populate terminal screen lines and bottom notifications for each beat (JSON only).
+    sys_prompt = """Populate terminal screen lines and bottom notifications for EACH beat in BEATS (JSON only, one entry per id).
 RULES:
-1) Keep id 1..6 matching the storyboard.
-2) Per beat provide: notification {title (<=32 chars), body (<=64 chars)}, and lines (array of 3-4 objects {label, detail, tone in [cyan,emerald,amber,rose,slate]}).
-3) For Beat 2 (flow_diagram), set lines[0] label="INPUT", lines[1] label="PIPE", lines[2] label="OUTPUT", lines[3] label="STREAM".
-4) ZERO INVENTIONS: Every number in detail or notification.body MUST exist verbatim in verified_numbers — NEVER write '100', '100%', or unverified counts unless exact token is in verified_numbers! Use text labels otherwise."""
+1) Output an entry in "screens" for EVERY id in BEATS (preserve exact id integers!).
+2) Each beat needs: notification {title (<=30 chars), body (<=44 chars)}, and 3 unique lines [{label, detail (<=44 chars), tone in [cyan,emerald,amber,rose,slate]}].
+3) UNIQUE PER-BEAT ROWS & SEMANTIC MATCH: Every beat MUST have 3 fresh rows tailored to THAT beat's command/summary (NEVER copy DO_NOT_REUSE_ROWS or repeat across beats) AND MUST include must_echo_word inside notification.body OR lines[0].detail!
+4) NO PLACEHOLDERS OR BARE NUMBERS: NEVER output shot/camera names ("Flow Diagram", "Keyboard Macro", "Screen Focus", "Hero Shot", "Wide Desk", "INPUT -> PIPE"), single digits ("8"), or raw floats ("5.2") without units!
+5) ZERO INVENTIONS: Any number in detail or notification MUST come verbatim from benchmark_numbers (NEVER turn github_stars into "files processed", and NEVER invent "0.1s" or "10x"; use words like "Instant view" or "Git diff" instead)."""
+
+    def _pick_echo_words(beat: dict[str, Any]) -> list[str]:
+        toks = sorted(
+            _content_tokens(str(beat.get("display_text") or ""), facts.repo_name),
+            key=lambda t: (t not in {"gitignore", "unicode", "json", "parallel", "syntax", "theme", "git", "diff", "binary", "filter", "install"}, -len(t), t),
+        )
+        return toks[:3]
 
     slim_beats = [
         {
             "id": b.get("id"),
-            "shot_type": b.get("shot_type"),
             "command": b.get("command"),
-            "topic": b.get("eyebrow"),
+            "topic": (
+                lambda t: "CORE"
+                if any(ph in t.lower() for ph in ("flow", "diagram", "keyboard", "macro", "screen", "focus", "hero", "wide"))
+                else t
+            )(re.sub(r"^\d+\s*/\s*", "", str(b.get("eyebrow") or "CORE"))),
             "summary": b.get("display_text"),
+            "must_echo_word": (_pick_echo_words(b) or ["core"])[0],
+            "must_echo_one_keyword": _pick_echo_words(b),
         }
         for b in storyboard_beats
     ]
+    bench_only = [n for n in _prioritized_numbers(facts) if n != facts.stars_display]
     compact_facts = {
         "repo": facts.repo_name,
         "lang": facts.primary_language,
         "license": facts.license,
-        "verified_numbers": _prioritized_numbers(facts),
+        "github_stars": facts.stars_display,
+        "benchmark_numbers": bench_only,
         "features": [f[:85] for f in facts.key_features[:5]],
     }
     schema = (
         '{"screens":[{"id":1,"mode":"terminal_remotes","notification":{"title":"...","body":"..."},'
-        '"lines":[{"label":"MODE","detail":"<=48 chars","tone":"cyan"},'
-        '{"label":"CORE","detail":"<=48 chars","tone":"emerald"},'
-        '{"label":"OUT","detail":"<=48 chars","tone":"amber"}]}]}'
+        '"lines":[{"label":"MODE","detail":"<=44 chars","tone":"cyan"},'
+        '{"label":"CORE","detail":"<=44 chars","tone":"emerald"},'
+        '{"label":"OUT","detail":"<=44 chars","tone":"amber"}]}]}'
     )
     feedback = ""
+    if used_details:
+        feedback += f"\nDO_NOT_REUSE_ROWS:{json.dumps(used_details[-10:], separators=(',', ':'))}"
     if prior_violations:
-        feedback = "\nFIX ERRORS:\n- " + "\n- ".join(prior_violations[:5])
+        feedback += "\nFIX ERRORS:\n- " + "\n- ".join(prior_violations[:5])
 
     usr_prompt = (
         f"FACTS:{json.dumps(compact_facts, separators=(',', ':'))}\n"
@@ -327,10 +420,22 @@ def _assemble_script_plan(
         camera_mode = str(rb.get("camera_mode") or "HERO_ISOMETRIC")
         if camera_mode not in VALID_CAMERAS:
             camera_mode = "HERO_ISOMETRIC"
+        if shot_type == "laptop_3d":
+            laptop_idx = sum(1 for prev in beats if prev.shot_type == "laptop_3d")
+            laptop_cycle = ["KEYBOARD_MACRO", "SCREEN_FOCUS", "HERO_ISOMETRIC", "WIDE_DESK"]
+            # If the LLM duplicated the previous laptop_3d beat's camera_mode, cycle cleanly across hero/closeup angles
+            prev_laptop_cam = next(
+                (prev.camera_mode for prev in reversed(beats) if prev.shot_type == "laptop_3d"),
+                None,
+            )
+            if prev_laptop_cam is not None and camera_mode == prev_laptop_cam:
+                camera_mode = laptop_cycle[laptop_idx % len(laptop_cycle)]
 
-        accent = str(rb.get("accent_color") or DEFAULT_ACCENTS[(idx - 1) % len(DEFAULT_ACCENTS)])
-        if not re.match(r"^#[0-9a-fA-F]{6}$", accent) or (
-            idx > 1 and accent.upper() == beats[-1].accent_color.upper()
+        accent = str(rb.get("accent_color") or DEFAULT_ACCENTS[(idx - 1) % len(DEFAULT_ACCENTS)]).upper()
+        if (
+            not re.match(r"^#[0-9A-F]{6}$", accent)
+            or accent in BANNED_PURPLE_HEX
+            or (idx > 1 and accent == beats[-1].accent_color.upper())
         ):
             accent = DEFAULT_ACCENTS[(idx - 1) % len(DEFAULT_ACCENTS)]
 
@@ -343,38 +448,41 @@ def _assemble_script_plan(
         raw_lines = scr_extra.get("lines") if isinstance(scr_extra.get("lines"), list) else []
         lines: list[ScreenLineSpec] = []
         for l_idx, rl in enumerate(raw_lines[:4]):
-            if isinstance(rl, dict):
+            if isinstance(rl, dict) and str(rl.get("detail") or "").strip():
                 tone = str(rl.get("tone") or "cyan")
                 if tone not in VALID_TONES:
                     tone = "cyan"
                 lines.append(
                     ScreenLineSpec(
                         label=str(rl.get("label") or f"KEY{l_idx+1}")[:48],
-                        detail=_clip_words(str(rl.get("detail") or facts.tagline), 64),
+                        detail=_clip_words(str(rl.get("detail") or ""), 64),
                         tone=tone,  # type: ignore[arg-type]
                     )
                 )
-        fallback_details = [
-            *(facts.key_features or []),
-            f"{facts.primary_language} binary • {facts.license}",
-            facts.tagline,
-        ]
-        fallback_tones = ["emerald", "amber", "slate"]
-        while len(lines) < 3:
-            fb_idx = len(lines)
-            fb_text = fallback_details[fb_idx % len(fallback_details)]
+        if len(lines) < 2:
+            raise ValueError(f"Beat {bid} returned only {len(lines)} Step 1B screen lines (expected >= 2).")
+        raw_eyebrow = str(rb.get("eyebrow") or f"0{idx} / FEATURE")[:40]
+        if any(
+            ph in raw_eyebrow.lower()
+            for ph in ("flow diagram", "keyboard macro", "screen focus", "hero shot", "hero isometric", "wide desk")
+        ):
+            raw_eyebrow = f"0{idx} / ENGINE"
+        if len(lines) == 2:
+            feat_fb = facts.key_features[(idx - 1) % max(1, len(facts.key_features))] if facts.key_features else str(rb.get("subtitle") or facts.primary_language)
             lines.append(
                 ScreenLineSpec(
-                    label=f"FEAT {fb_idx + 1}",
-                    detail=_clip_words(fb_text, 64),
-                    tone=fallback_tones[fb_idx % len(fallback_tones)],  # type: ignore[arg-type]
+                    label="CORE",
+                    detail=_clip_words(feat_fb, 56),
+                    tone="slate",
                 )
             )
 
         raw_notif = scr_extra.get("notification")
+        if not isinstance(raw_notif, dict) or not str(raw_notif.get("title") or "").strip() or not str(raw_notif.get("body") or "").strip():
+            raise ValueError(f"Beat {bid} missing Step 1B notification title/body.")
         notif = NotificationSpec(
-            title=str(raw_notif.get("title") if isinstance(raw_notif, dict) else facts.repo_name)[:48],
-            body=str(raw_notif.get("body") if isinstance(raw_notif, dict) else facts.tagline)[:72],
+            title=_clip_words(str(raw_notif["title"]), 32),
+            body=_clip_words(str(raw_notif["body"]), 46),
         )
 
         screen = ScreenSpec(
@@ -392,7 +500,7 @@ def _assemble_script_plan(
         beats.append(
             BeatPlan(
                 id=idx,
-                eyebrow=str(rb.get("eyebrow") or f"0{idx} / FEATURE")[:40],
+                eyebrow=raw_eyebrow,
                 shot_type=shot_type,  # type: ignore[arg-type]
                 display_text=display_text,
                 spoken_text=normalize_for_tts(display_text),
@@ -411,11 +519,51 @@ def _assemble_script_plan(
     )
 
 
+def _precheck_storyboard_beats(raw_beats: list[Any], facts: RepoFacts) -> list[str]:
+    issues: list[str] = []
+    valid_beats = [rb for rb in raw_beats[:7] if isinstance(rb, dict)]
+    sb_counts = [len(str(rb.get("display_text") or "").split()) for rb in valid_beats]
+    sb_total = sum(sb_counts)
+    if not (5 <= len(sb_counts) <= 7) or not (75 <= sb_total <= 100):
+        per_b = ", ".join(f"Beat {i+1}={w}w" for i, w in enumerate(sb_counts))
+        issues.append(
+            f"Storyboard display_text word budget must be 75..100 words, got {sb_total}w ([{per_b}]). Expand short beats to 14-16 words each!"
+        )
+    if valid_beats:
+        b1_text = str(valid_beats[0].get("display_text") or "")
+        if len(b1_text.split()) > 11:
+            issues.append(f"Beat 1 hook must be <= 11 words, got {len(b1_text.split())} words ('{b1_text}').")
+        if BOILERPLATE_INTRO_RE.search(b1_text):
+            issues.append(f"Beat 1 uses banned boilerplate intro phrasing: '{b1_text}'.")
+        last_b = valid_beats[-1]
+        if not CTA_RE.search(f"{last_b.get('display_text', '')} {last_b.get('command', '')}"):
+            issues.append(f"Final Beat {last_b.get('id', len(valid_beats))} must include a closing CTA (star/try/install/comment/run).")
+
+    for i, rb in enumerate(valid_beats, start=1):
+        bid = int(rb.get("id") or i)
+        dt = str(rb.get("display_text") or "")
+        cmd = str(rb.get("command") or "")
+        if ACADEMIC_SLOP_RE.search(dt):
+            issues.append(f"Beat {bid}: contains stiff academic/AI-slop phrasing.")
+        if re.search(r"[\[\]\\|`]", dt):
+            issues.append(
+                f"Beat {bid}: display_text must be plain spoken English with NO '[', ']', '\\', '|', or backticks ('{dt}'). Remove the CLI pipe/regex characters!"
+            )
+        for sf in re.findall(r"(?<!\w)(--[A-Za-z][A-Za-z0-9-]+|-[A-Za-z])\b", dt):
+            if sf.lower() not in cmd.lower():
+                issues.append(f"Beat {bid}: display_text cites flag '{sf}', so command ('{cmd}') must include '{sf}'.")
+        for fname, val in (("display_text", dt), ("metric_value", str(rb.get("metric_value") or ""))):
+            for m in NUMERIC_CLAIM_RE.finditer(val):
+                if not _number_is_grounded(m.group(1), m.group(2) or "", facts):
+                    issues.append(f"Beat {bid} ({fname}): ungrounded number/claim '{m.group(0)}' not found in repo_facts.json.")
+    return issues
+
+
 def generate_grounded_script_plan(
     facts: RepoFacts,
     cache_dir: Optional[Path] = None,
     use_cache: bool = True,
-    max_retries: int = 3,
+    max_retries: int = 6,
 ) -> tuple[ScriptPlan, str]:
     """Generate a critic-verified ScriptPlan from RepoFacts via Gemini, Groq, or Ollama."""
     default_cache = Path(__file__).resolve().parents[1] / ".cache"
@@ -438,64 +586,154 @@ def generate_grounded_script_plan(
     explicit_ollama = os.environ.get("OLLAMA_HOST")
 
     def _run_attempts(
-        invoke_fn: Callable[[str, str], str],
+        invoke_fn: Callable[[str, str, int, str], str],
         provider_label: str,
     ) -> ScriptPlan:
         violations: list[str] = []
         storyboard: Optional[dict[str, Any]] = None
+        last_failed_beats: Optional[list[dict[str, Any]]] = None
+        screens_by_id: dict[int, dict[str, Any]] = {}
+        patch_failures = 0
 
         for attempt in range(1, max_retries + 2):
             t0 = time.time()
             print(f"    -> [{provider_label}] Director attempt {attempt}/{max_retries + 1}...", flush=True)
             try:
-                # Re-run storyboard if none exists yet or previous failure had Beat-level / word / command issues
+                # Only regenerate storyboard when storyboard fields failed (preserve valid storyboard if only Step 1B screen lines failed)
                 need_storyboard = storyboard is None or any(
                     k in v
                     for v in violations
                     for k in (
                         "Total display_text word budget",
-                        "Beat 1",
+                        "Storyboard display_text",
+                        "Beat 1 hook",
+                        "Beat 1 uses banned",
+                        "closing CTA",
+                        "academic/AI-slop",
+                        "raw regex",
                         "highlight_phrase",
                         "unknown binary",
                         "ungrounded CLI flag",
                         "shot_type",
                         "camera_mode",
-                        "command",
-                        "metric_value",
-                        "subtitle",
-                        "display_text",
+                        "(metric_value)",
+                        "(subtitle)",
+                        "display_text must be natural",
+                        "display_text):",
+                        "display_text cites flag",
                     )
                 )
                 if need_storyboard:
-                    sb_sys, sb_usr = _build_storyboard_prompts(facts, violations)
-                    storyboard = _extract_json_object(invoke_fn(sb_sys, sb_usr))
+                    screens_by_id.clear()
+                    use_patch = (
+                        last_failed_beats is not None
+                        and 5 <= len(last_failed_beats) <= 7
+                        and patch_failures < 2
+                    )
+                    if use_patch and last_failed_beats is not None:
+                        sb_sys, sb_usr = _build_storyboard_patch_prompts(facts, last_failed_beats, violations)
+                        sb_prefix = '{"patches":['
+                    else:
+                        sb_sys, sb_usr = _build_storyboard_prompts(facts, violations, last_failed_beats)
+                        sb_prefix = '{"beats":['
+                    try:
+                        sb_resp = _extract_json_object(invoke_fn(sb_sys, sb_usr, attempt, sb_prefix))
+                        if use_patch and isinstance(sb_resp.get("patches"), list) and last_failed_beats is not None:
+                            by_id = {
+                                int(b.get("id") or i + 1): dict(b)
+                                for i, b in enumerate(last_failed_beats)
+                            }
+                            for patch in sb_resp["patches"]:
+                                if isinstance(patch, dict) and patch.get("id") is not None:
+                                    pid = int(patch["id"])
+                                    if pid in by_id:
+                                        for k in ("display_text", "highlight_phrase", "command", "metric_value", "subtitle", "eyebrow"):
+                                            if patch.get(k):
+                                                by_id[pid][k] = patch[k]
+                            storyboard = {"beats": [by_id[k] for k in sorted(by_id)]}
+                        else:
+                            storyboard = sb_resp
+                    except (json.JSONDecodeError, ValueError, httpx.HTTPError) as exc:
+                        storyboard = None
+                        if use_patch:
+                            patch_failures += 1
+                            if patch_failures >= 2:
+                                last_failed_beats = None
+                        violations = [f"Storyboard attempt {attempt} invalid JSON ({time.time() - t0:.1f}s): {exc}"]
+                        print(f"⚠️  [Director] {violations[0]}", flush=True)
+                        continue
                     raw_beats = storyboard.get("beats", []) if isinstance(storyboard, dict) else []
-                    sb_counts = [
-                        len(str(rb.get("display_text") or "").split())
-                        for rb in raw_beats[:7]
-                        if isinstance(rb, dict)
-                    ]
-                    sb_total = sum(sb_counts)
-                    if not (5 <= len(sb_counts) <= 7) or not (75 <= sb_total <= 100):
-                        per_b = ", ".join(f"Beat {i+1}={w}w" for i, w in enumerate(sb_counts))
-                        violations = [
-                            f"Storyboard display_text word budget must be 75..100 words, got {sb_total}w ([{per_b}]). Expand Beats 2..{len(sb_counts)} to 14-16 words each!"
-                        ]
+                    pre_issues = _precheck_storyboard_beats(raw_beats, facts)
+                    if pre_issues:
+                        violations = pre_issues
+                        last_failed_beats = [b for b in raw_beats[:7] if isinstance(b, dict)]
+                        if use_patch:
+                            patch_failures += 1
+                            if patch_failures >= 2:
+                                last_failed_beats = None
                         storyboard = None
                         print(
-                            f"⚠️  [Director Critic] Attempt {attempt}/{max_retries + 1} fast-rejected storyboard in {time.time() - t0:.1f}s: {violations[0]}",
+                            f"⚠️  [Director Critic] Attempt {attempt}/{max_retries + 1} fast-rejected storyboard in {time.time() - t0:.1f}s: {violations[:2]}",
                             flush=True,
                         )
                         continue
+                    last_failed_beats = [b for b in raw_beats[:7] if isinstance(b, dict)]
+                    patch_failures = 0
 
                 raw_beats = storyboard.get("beats", []) if isinstance(storyboard, dict) else []
-                sc_sys, sc_usr = _build_screen_prompts(facts, raw_beats, violations)
-                screens_obj = _extract_json_object(invoke_fn(sc_sys, sc_usr))
+                all_beats = [b for b in raw_beats if isinstance(b, dict)]
+                expected_ids = [int(b.get("id") or i + 1) for i, b in enumerate(all_beats)]
+                bad_ids: set[int] = set(id_val for id_val in expected_ids if id_val not in screens_by_id)
+                if not need_storyboard and screens_by_id:
+                    for v in violations:
+                        m_b = re.match(r"Beat (\d+)\b", v)
+                        if m_b:
+                            bad_ids.add(int(m_b.group(1)))
+                        elif "Recycled terminal row detail" in v or "Recycled notification.body" in v:
+                            bad_ids.update(expected_ids)
+                if not bad_ids:
+                    bad_ids.update(expected_ids)
+
+                target_beats = [
+                    b for i, b in enumerate(all_beats) if int(b.get("id") or i + 1) in bad_ids
+                ]
+                for chunk_start in range(0, len(target_beats), 2):
+                    chunk = target_beats[chunk_start : chunk_start + 2]
+                    used_rows = [
+                        str(ln.get("detail") or "")
+                        for sid in sorted(screens_by_id)
+                        if sid not in {int(cb.get("id") or 0) for cb in chunk}
+                        for ln in (screens_by_id[sid].get("lines") or [])
+                        if isinstance(ln, dict) and ln.get("detail")
+                    ]
+                    sc_sys, sc_usr = _build_screen_prompts(facts, chunk, violations, used_rows)
+                    sc_resp = _extract_json_object(invoke_fn(sc_sys, sc_usr, attempt, '{"screens":['))
+                    raw_sc_list: list[dict[str, Any]] = []
+                    for alt_key in ("screens", "beats", "items"):
+                        if isinstance(sc_resp.get(alt_key), list):
+                            raw_sc_list = [x for x in sc_resp[alt_key] if isinstance(x, dict)]
+                            break
+                    if not raw_sc_list and all(isinstance(v, dict) for v in sc_resp.values()):
+                        for k, v in sc_resp.items():
+                            if k.isdigit():
+                                raw_sc_list.append({"id": int(k), **v})
+                    for s_idx, rs in enumerate(raw_sc_list):
+                        sid = rs.get("id")
+                        if sid is None and s_idx < len(chunk):
+                            sid = chunk[s_idx].get("id")
+                        if sid is not None:
+                            screens_by_id[int(sid)] = rs
+
+                missing_ids = [eid for eid in expected_ids if eid not in screens_by_id]
+                if missing_ids:
+                    raise ValueError(
+                        f"Step 1B populated {len(screens_by_id)}/{len(expected_ids)} screens (missing={missing_ids})."
+                    )
+                screens_obj = {"screens": [screens_by_id[k] for k in sorted(screens_by_id)]}
 
                 plan = _assemble_script_plan(facts, storyboard, screens_obj)
             except (json.JSONDecodeError, ValueError, ValidationError, httpx.HTTPError) as exc:
-                violations = [f"Attempt {attempt} produced invalid JSON/schema ({time.time() - t0:.1f}s): {exc}"]
-                storyboard = None
+                violations = [f"Screen-lines attempt {attempt} produced invalid JSON/schema ({time.time() - t0:.1f}s): {exc}"]
                 print(f"⚠️  [Director] {violations[0]}", flush=True)
                 continue
 
@@ -536,16 +774,26 @@ def generate_grounded_script_plan(
 
     if gemini_key:
         provider = f"gemini:{os.environ.get('GEMINI_MODEL', 'gemini-2.5-flash')}"
-        return _run_attempts(lambda s, u: _call_gemini(gemini_key, s, u), provider), provider
+        return _run_attempts(lambda s, u, _a, _p: _call_gemini(gemini_key, s, u), provider), provider
 
     if groq_key:
         provider = f"groq:{os.environ.get('GROQ_MODEL', 'llama-3.3-70b-versatile')}"
-        return _run_attempts(lambda s, u: _call_groq(groq_key, s, u), provider), provider
+        return _run_attempts(lambda s, u, _a, _p: _call_groq(groq_key, s, u), provider), provider
 
     with _ephemeral_ollama_server(explicit_ollama) as active_ollama_url:
         model_name = _pick_ollama_model(active_ollama_url)
         provider = f"ollama:{model_name}"
         return (
-            _run_attempts(lambda s, u: _call_ollama(active_ollama_url, model_name, s, u), provider),
+            _run_attempts(
+                lambda s, u, a, p: _call_ollama(
+                    active_ollama_url,
+                    model_name,
+                    s,
+                    u,
+                    temperature=min(0.60, 0.25 + 0.14 * (a - 1)),
+                    assistant_prefix=p,
+                ),
+                provider,
+            ),
             provider,
         )
