@@ -35,10 +35,18 @@ schema-gen:
     v2/.venv/bin/python v2/schema/timeline_model.py --out v2/schema/timeline.schema.json
     cd v2 && npx json2ts -i schema/timeline.schema.json -o src/types/timeline.ts --bannerComment "/* eslint-disable */ /* Auto-generated from v2/schema/timeline_model.py via just schema-gen. DO NOT EDIT BY HAND. */"
 
-# Run v2 Phase 2, Phase 4 & Step 0 critic unit tests
+# Export EditingSkill Pydantic v2 JSON Schema
+skill-schema-gen:
+    v2/.venv/bin/python -m v2.skills_compiler.skill_schema --out v2/skills_compiler/editing_skill.schema.json
+
+# Run v2 Phase 1 Deconstructor, Phase 2, Phase 4 & Step 0 critic unit tests
 test-v2:
-    v2/.venv/bin/python -m unittest v2/tests/test_phase2.py v2/tests/test_phase4.py -v
+    v2/.venv/bin/python -m unittest v2/tests/test_phase1_deconstructor.py v2/tests/test_phase2.py v2/tests/test_phase4.py -v
     cd v2 && npm test && npm run typecheck
+
+# Compile a YouTube editing tutorial or local MP4 into a verified EditingSkill
+deconstruct url out_dir="v2/skills":
+    v2/.venv/bin/python -m v2.skills_compiler.deconstructor --url "{{url}}" --out-dir "{{out_dir}}"
 
 # Run full autonomous v2 video pipeline
 render-v2 topic="rclone" out="v2/out/rclone_v2.mp4" fps="60" concurrency="2":

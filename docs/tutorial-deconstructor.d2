@@ -1,0 +1,39 @@
+direction: right
+
+source: "YouTube URL / Local MP4" {
+  shape: rectangle
+}
+
+ingest: "1. Ingest\n(yt-dlp + FFmpeg + faster-whisper)" {
+  shape: rectangle
+}
+
+fluff: "2. Fluff Filter\n(LLM / Heuristic Windows)" {
+  shape: hexagon
+}
+
+extract: "3. Multimodal Extract\n(FFmpeg Scene Diff + Spectral Transients)" {
+  shape: rectangle
+}
+
+vlm: "4. VLM Skill Compiler\n(Gemini / Ephemeral Ollama VLM + Retry)" {
+  shape: hexagon
+}
+
+gate: "5. Validation Gate\n(Pydantic v2 + Easing + Clip Slice)" {
+  shape: diamond
+}
+
+skills_db: "v2/skills/<skill_id>/\nskill.json + reference_after.mp4" {
+  shape: cylinder
+}
+
+source -> ingest: "1080p MP4 + 16kHz WAV"
+ingest -> fluff: "Word-level transcript"
+fluff -> extract: "before / setup / after windows"
+extract -> vlm: "Keyframes + transient offsets"
+vlm -> gate: "Raw EditingSkill JSON"
+gate -> vlm: "Schema / no-op error retry" {
+  style.stroke-dash: 4
+}
+gate -> skills_db: "Verified Skill + Reference Clip"
