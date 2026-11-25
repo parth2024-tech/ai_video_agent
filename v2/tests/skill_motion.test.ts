@@ -210,7 +210,7 @@ test("resolveAudioSchedule suppresses whoosh/hit cues within +/-200ms of existin
   assert.equal(deduped[0].sfx_type, "pop");
 });
 
-test("clampStageMotionState enforces >= 0.85 scale floor and +/-64px pan limits for full stages", () => {
+test("clampStageMotionState enforces >= 0.85 scale floor, +/-64px X, and asymmetric y in [-16, +64]", () => {
   const shrunk = clampStageMotionState({
     scale: 0.5,
     x: 360,
@@ -222,7 +222,7 @@ test("clampStageMotionState enforces >= 0.85 scale floor and +/-64px pan limits 
   });
   assert.equal(shrunk.scale, 0.85);
   assert.equal(shrunk.x, 64);
-  assert.equal(shrunk.y, -64);
+  assert.equal(shrunk.y, -16);
 
   const zoomed = clampStageMotionState({
     scale: 2.5,

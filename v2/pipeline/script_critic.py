@@ -116,6 +116,61 @@ def _content_tokens(text: str, repo_name: str) -> set[str]:
     return tokens
 
 
+GENERIC_FEATURE_BOILERPLATE = STOPWORDS | {
+    "for", "and", "the", "are", "but", "not", "you", "all", "can", "out", "use",
+    "new", "now", "one", "two", "get", "has", "how", "its", "may", "way", "who",
+    "via", "see", "run", "dev", "npm", "npx", "pip", "cargo", "brew", "install",
+    "app", "apps", "web", "browser", "server", "client", "build", "builds",
+    "building", "compiles", "compile", "compiler", "restarting", "test", "tests",
+    "testing", "feature", "features", "framework", "stack", "developer",
+    "developers", "workflow", "workflows", "module", "modules", "project",
+    "projects", "system", "simple", "modern", "built", "using", "based",
+    "written", "type", "types", "language", "local", "open", "source", "hub",
+    "daily", "step", "instant", "instantly", "smoothly", "easily", "runs",
+    "finish", "waiting", "without", "automatically", "structured", "output",
+    "first", "today", "young", "adults", "here", "tool", "tools", "command",
+}
+
+
+def _extract_feature_tokens(facts: RepoFacts) -> set[str]:
+    """Extract concrete product/domain tokens from RepoFacts (excluding language & dev-cliche filler)."""
+    ban = GENERIC_FEATURE_BOILERPLATE | {facts.primary_language.lower(), facts.repo_name.lower()}
+    corpus = " ".join([facts.tagline] + facts.key_features + facts.benchmarks_and_numbers).lower()
+    tokens: set[str] = set()
+    for raw in re.findall(r"[a-z0-9][a-z0-9_+.-]{1,}", corpus):
+        cleaned = raw.strip(".,!?;:'\"()-")
+        if len(cleaned) < 3 or cleaned in ban or cleaned.isdigit():
+            continue
+        tokens.add(cleaned)
+    for cmd in facts.cli_commands:
+        for flag in _extract_flags(cmd):
+            tokens.add(flag.lower())
+    return tokens
+
+
+def _text_matches_feature_tokens(text: str, feature_tokens: set[str]) -> bool:
+    if not feature_tokens:
+        return True
+    low = text.lower()
+    words = {
+        raw.strip(".,!?;:'\"()")
+        for raw in re.findall(r"(?:--?[a-z0-9-]+|[a-z0-9][a-z0-9_+.-]{1,})", low)
+    }
+    words = {w for w in words if len(w) >= 3}
+    for w in words:
+        if w in feature_tokens or w.rstrip("s") in feature_tokens or f"{w}s" in feature_tokens:
+            return True
+    return any(ft in low for ft in feature_tokens if len(ft) >= 6 or ft.startswith("-"))
+
+
+def prioritize_feature_tokens(feature_tokens: set[str], limit: int = 8) -> list[str]:
+    """Order extracted domain feature tokens cleanly (pure readable words first, no numeric prefixes)."""
+    return sorted(
+        feature_tokens,
+        key=lambda t: (any(ch.isdigit() for ch in t) or t.startswith("-"), -len(t), t),
+    )[:limit]
+
+
 def evaluate_script_plan(
     plan: ScriptPlan,
     facts: RepoFacts,
@@ -190,8 +245,15 @@ def evaluate_script_plan(
     row_detail_beat_presence: Counter[str] = Counter()
     notif_body_counts: Counter[str] = Counter()
     seen_line_signatures: dict[tuple[tuple[str, str], ...], int] = {}
+    feature_tokens = _extract_feature_tokens(facts)
 
-    for b in beats:
+    for idx_beat, b in enumerate(beats):
+        if 0 < idx_beat < (len(beats) - 1) and len(feature_tokens) >= 2:
+            if not _text_matches_feature_tokens(b.display_text, feature_tokens):
+                sample_feats = prioritize_feature_tokens(feature_tokens, 8)
+                violations.append(
+                    f"Beat {b.id} (feature_grounding): narration uses generic boilerplate instead of concrete repo features (cite at least one of {sample_feats})."
+                )
         if b.highlight_phrase.lower() not in b.display_text.lower():
             violations.append(
                 f"Beat {b.id}: highlight_phrase '{b.highlight_phrase}' is not a substring of display_text."

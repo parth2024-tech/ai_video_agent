@@ -25,8 +25,11 @@ from v2.pipeline.script_critic import (
     CTA_RE,
     NUMERIC_CLAIM_RE,
     _content_tokens,
+    _extract_feature_tokens,
     _number_is_grounded,
+    _text_matches_feature_tokens,
     evaluate_script_plan,
+    prioritize_feature_tokens,
 )
 from v2.pipeline.script_planner import (
     BeatPlan,
@@ -40,7 +43,7 @@ from v2.skills_compiler.skill_retriever import (
     load_compiled_skills,
 )
 
-DIRECTOR_SPEC_VERSION = "director-agent-v18"
+DIRECTOR_SPEC_VERSION = "director-agent-v20"
 
 DEFAULT_ACCENTS = ["#00F0FF", "#10B981", "#38BDF8", "#FB7185", "#FBBF24", "#22D3EE"]
 BANNED_PURPLE_HEX = {"#6366F1", "#7C3AED", "#8B5CF6", "#A855F7", "#9333EA", "#4F46E5"}
@@ -289,11 +292,14 @@ RULES:
    - Every command MUST come verbatim from cli_commands (or documented binary+flags) AND match what that beat's display_text talks about (e.g. if narration says "--json", command MUST have "--json").
    - Every number MUST appear verbatim in verified_numbers with units (otherwise use non-numeric labels like "Next.js CLI", "TypeScript", "Local First" — NEVER invent timings like "4.2s" or bare digits like "0", "3", "100").
 4) highlight_phrase MUST be an exact 1-3 word substring inside display_text. Never use purple hex colors.
-5) SKILL RESTRAINT: Optional "skill_id" (null or a skill_id from AVAILABLE_SKILLS) on AT MOST 2-3 hero beats where trigger_condition fits and duration_ms fits beat duration; NEVER reuse the same skill_id within 2 consecutive beats."""
+5) SKILL RESTRAINT: Optional "skill_id" (null or a skill_id from AVAILABLE_SKILLS) on AT MOST 2-3 hero beats where trigger_condition fits and duration_ms fits beat duration; NEVER reuse the same skill_id within 2 consecutive beats.
+6) FEATURE GROUNDING: Every middle beat (2..5) MUST describe real domain features/tracks from 'features' (e.g. specific tools, guides, glossary, quiz, tracks) — NEVER generic boilerplate like "compiles TypeScript" or "runs smoothly without restarting the server"."""
 
     skills_catalog = format_skills_for_director(load_compiled_skills())
     pri_nums = _prioritized_numbers(facts)
     badge_1 = pri_nums[0] if pri_nums else f"{facts.primary_language} App"
+    domain_kws = prioritize_feature_tokens(_extract_feature_tokens(facts), 12)
+    sample_kw = domain_kws[0] if domain_kws else facts.primary_language.lower()
 
     compact_facts = {
         "repo": facts.repo_name,
@@ -304,16 +310,17 @@ RULES:
         "cli_commands": facts.cli_commands[:10],
         "benchmarks": [b[:100] for b in facts.benchmarks_and_numbers[:4]],
         "verified_numbers": pri_nums,
-        "features": [f[:90] for f in facts.key_features[:5]],
+        "feature_keywords": domain_kws,
+        "features": [f[:95] for f in facts.key_features[:8]],
     }
     schema = (
         '{"beats":['
         '{"id":1,"eyebrow":"01 / HOOK","shot_type":"kinetic_hook","camera_mode":"HERO_ISOMETRIC","accent_color":"#00F0FF","skill_id":null,'
-        f'"display_text":"Stop guessing how {facts.repo_name} simplifies complex developer workflows daily.","highlight_phrase":"simplifies complex",'
-        f'"command":"{facts.cli_commands[0] if facts.cli_commands else facts.binary_names[0]}","metric_label":"STACK","metric_value":"{badge_1}","subtitle":"Core App"}},'
+        f'"display_text":"Stop guessing how {facts.repo_name} simplifies confusing workflows daily.","highlight_phrase":"simplifies confusing",'
+        f'"command":"{facts.cli_commands[0] if facts.cli_commands else facts.binary_names[0]}","metric_label":"STACK","metric_value":"{badge_1}","subtitle":"Core Hub"}},'
         '{"id":2,"eyebrow":"02 / FLOW","shot_type":"flow_diagram","camera_mode":"SCREEN_FOCUS","accent_color":"#10B981","skill_id":null,'
-        f'"display_text":"{facts.repo_name} structures key modules clearly while keeping every developer workflow fast inside your terminal.","highlight_phrase":"structures key modules",'
-        f'"command":"{facts.cli_commands[1] if len(facts.cli_commands) > 1 else facts.binary_names[0]}","metric_label":"ENGINE","metric_value":"{facts.primary_language}","subtitle":"Structured workflow"}}'
+        f'"display_text":"{facts.repo_name} guides users through {sample_kw} step by step while keeping every lesson clear.","highlight_phrase":"{sample_kw}",'
+        f'"command":"{facts.cli_commands[1] if len(facts.cli_commands) > 1 else facts.binary_names[0]}","metric_label":"ENGINE","metric_value":"{facts.primary_language}","subtitle":"Real {sample_kw}"}}'
         ']}'
     )
     feedback = ""
@@ -566,10 +573,15 @@ def _precheck_storyboard_beats(raw_beats: list[Any], facts: RepoFacts) -> list[s
         if not CTA_RE.search(f"{last_b.get('display_text', '')} {last_b.get('command', '')}"):
             issues.append(f"Final Beat {last_b.get('id', len(valid_beats))} must include a closing CTA (star/try/install/comment/run).")
 
+    feature_tokens = _extract_feature_tokens(facts)
     for i, rb in enumerate(valid_beats, start=1):
         bid = int(rb.get("id") or i)
         dt = str(rb.get("display_text") or "")
         cmd = str(rb.get("command") or "")
+        if 1 < i < len(valid_beats) and len(feature_tokens) >= 2 and not _text_matches_feature_tokens(dt, feature_tokens):
+            issues.append(
+                f"Beat {bid} (feature_grounding): replace generic dev cliché with a real product feature from {prioritize_feature_tokens(feature_tokens, 8)}."
+            )
         if ACADEMIC_SLOP_RE.search(dt):
             issues.append(f"Beat {bid}: contains stiff academic/AI-slop phrasing.")
         if re.search(r"[\[\]\\|`]", dt):
@@ -655,6 +667,7 @@ def generate_grounded_script_plan(
                         "cooldown",
                         "restraint",
                         "exceeds beat duration",
+                        "(feature_grounding)",
                     )
                 )
                 if need_storyboard:

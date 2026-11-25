@@ -81,7 +81,11 @@ def _sample_facts() -> RepoFacts:
         cli_commands=["rg TODO src/", "rg --json pattern", "cargo install ripgrep"],
         verified_numbers=["61.5k"],
         benchmarks_and_numbers=[],
-        key_features=["Respects gitignore automatically", "Streams structured JSON output"],
+        key_features=[
+            "Respects gitignore automatically",
+            "Streams structured JSON output",
+            "Parallel directory workers keep memory steady",
+        ],
         readme_excerpt="ripgrep rg TODO src/ rg --json pattern cargo install ripgrep 61.5k stars MIT",
         facts_sha256="phase3testsha",
     )

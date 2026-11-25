@@ -31,6 +31,7 @@ from v2.pipeline.sfx_mixer import (
     mix_master_audio,
 )
 from v2.pipeline.tts_kokoro import KokoroSynthesizer, SynthesizedBeat
+from v2.pipeline.visual_skill_critic import audit_and_refine_rendered_skills
 from v2.schema.timeline_model import VideoTimelineV2
 from v2.skills_compiler.skill_retriever import load_compiled_skills, skill_duration_ms
 
@@ -335,26 +336,47 @@ def run_v2_pipeline(
     print(f"🎬 [5/5] Running Peak-Envelope ROI Critic + Remotion GPU (fps={fps}, concurrency={concurrency}) + Single-Pass NVENC BT.709...")
     render_env = os.environ.copy()
     render_env.pop("CUDA_VISIBLE_DEVICES", None)
-    subprocess.run(
-        [
-            "npx",
-            "tsx",
-            "scripts/render_v2.ts",
-            "--timeline",
-            str(timeline_path),
-            "--audio",
-            str(master_audio_wav),
-            "--fps",
-            str(fps),
-            "--concurrency",
-            str(concurrency),
-            "--out",
-            str(out_mp4),
-        ],
-        cwd=str(V2_ROOT),
-        env=render_env,
-        check=True,
-    )
+
+    def _run_remotion_render() -> None:
+        subprocess.run(
+            [
+                "npx",
+                "tsx",
+                "scripts/render_v2.ts",
+                "--timeline",
+                str(timeline_path),
+                "--audio",
+                str(master_audio_wav),
+                "--fps",
+                str(fps),
+                "--concurrency",
+                str(concurrency),
+                "--out",
+                str(out_mp4),
+            ],
+            cwd=str(V2_ROOT),
+            env=render_env,
+            check=True,
+        )
+
+    _run_remotion_render()
+    if any(b.get("skill_id") for b in timeline.get("beats", [])):
+        print("👁️  [6/6] Running Phase 4 Before/After Visual Skill Critic (Layer A Trajectory + Layer B VLM + Layer C Scoped Override)...")
+        audits = audit_and_refine_rendered_skills(
+            timeline_path=timeline_path,
+            rendered_mp4=out_mp4,
+            rerender_fn=_run_remotion_render,
+        )
+        for au in audits:
+            b_summary = (
+                f"snap={au.layer_b.motion_snappiness}/frame={au.layer_b.framing_balance}/leg={au.layer_b.text_legibility}"
+                if au.layer_b and not au.layer_b.skipped
+                else "vlm=skipped"
+            )
+            ov = f" [OVERRIDE: {au.override_summary}]" if au.override_applied else ""
+            print(
+                f"    -> Beat {au.beat_id} ({au.skill_id}): mad={au.layer_a.peak_mad:.2f}, flow={au.layer_a.optical_flow_mean:.2f}, {b_summary}, pass={au.passed}{ov}"
+            )
     return out_mp4
 
 

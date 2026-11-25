@@ -41,7 +41,7 @@ skill-schema-gen:
 
 # Run v2 Phase 1 Deconstructor, Phase 2, Phase 3 Skill Director, Phase 4 & Step 0 critic unit tests
 test-v2:
-    v2/.venv/bin/python -m unittest v2/tests/test_phase1_deconstructor.py v2/tests/test_phase2.py v2/tests/test_phase3_skill_director.py v2/tests/test_phase4.py -v
+    v2/.venv/bin/python -m unittest v2/tests/test_phase1_deconstructor.py v2/tests/test_phase2.py v2/tests/test_phase3_skill_director.py v2/tests/test_phase4.py v2/tests/test_phase4_visual_critic.py -v
     cd v2 && npm test && npm run typecheck
 
 # Compile a YouTube editing tutorial or local MP4 into a verified EditingSkill
