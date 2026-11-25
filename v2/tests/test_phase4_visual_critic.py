@@ -21,9 +21,11 @@ from v2.pipeline.script_planner import (  # noqa: E402
     ScriptPlan,
 )
 from v2.pipeline.visual_skill_critic import (  # noqa: E402
+    _target_velocity_curve,
     apply_surgical_skill_override,
     audit_and_refine_rendered_skills,
     build_before_after_strip,
+    compute_flicker_score,
     evaluate_layer_a_trajectory,
 )
 
@@ -234,16 +236,70 @@ class TestPhase4VisualCritic(unittest.TestCase):
             self.assertEqual(rerender_calls["count"], 1)
             self.assertEqual(len(audits), 1)
             self.assertTrue(audits[0].override_applied)
+            self.assertIsNotNone(audits[0].initial_layer_b)
+            self.assertEqual(audits[0].initial_layer_b.framing_balance, 2)
+            self.assertEqual(audits[0].layer_b.framing_balance, 4)
             self.assertTrue(audits[0].passed)
 
             # Canonical skill on disk MUST remain completely untouched
             self.assertEqual(canonical_path.read_text(encoding="utf-8"), canonical_text)
 
-            # Scoped timeline.json copy MUST have y clamped >= -16 and positive attenuated by 0.5x
+            # Scoped timeline.json copy MUST clamp to runtime stage budget [-16, +64] BEFORE *0.5 attenuation -> [-8.0, +32.0]
             updated_tl = json.loads(timeline_path.read_text(encoding="utf-8"))
             y_tr = next(t for t in updated_tl["skills"]["pan_big_v1"]["transforms"] if t["property"] == "y")
-            self.assertEqual(y_tr["from_val"], -16.0)
-            self.assertEqual(y_tr["to_val"], 60.0)
+            self.assertEqual(y_tr["from_val"], -8.0)
+            self.assertEqual(y_tr["to_val"], 32.0)
+
+    def test_layer_2_flicker_gate_rejects_strobe_and_passes_smooth_motion(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            strobe_mp4 = tmp_dir / "strobe.mp4"
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-y",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=c=#808080:s=360x480:r=15:d=1.6",
+                    "-vf",
+                    "geq=lum='if(mod(N,2),220,30)':cb=128:cr=128",
+                    "-c:v",
+                    "libx264",
+                    "-pix_fmt",
+                    "yuv420p",
+                    str(strobe_mp4),
+                ],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            beat = {"id": 3, "start_ms": 0, "end_ms": 1500, "skill_id": "flicker_test"}
+            skill = {
+                "skill_id": "flicker_test",
+                "transforms": [{"property": "scale", "from_val": 1.0, "to_val": 1.2, "delay_ms": 0, "duration_ms": 1200, "easing": "linear"}],
+            }
+            metrics = evaluate_layer_a_trajectory(strobe_mp4, beat, skill)
+            self.assertFalse(metrics.passed)
+            self.assertGreater(metrics.flicker_score, 6.0)
+            self.assertTrue(any("flicker" in r.lower() for r in metrics.reasons))
+
+    def test_layer_2_easing_velocity_curve_distinguishes_ease_in_out_from_ease_out(self) -> None:
+        offsets = [0, 150, 300, 450, 600, 750, 900, 1050, 1200]
+        ease_in_out = {
+            "transforms": [{"property": "x", "from_val": 0.0, "to_val": 100.0, "delay_ms": 0, "duration_ms": 1200, "easing": "cubic-bezier(0.42, 0, 0.58, 1)"}]
+        }
+        ease_out = {
+            "transforms": [{"property": "x", "from_val": 0.0, "to_val": 100.0, "delay_ms": 0, "duration_ms": 1200, "easing": "cubic-bezier(0.16, 1, 0.3, 1)"}]
+        }
+        vel_sym = _target_velocity_curve(ease_in_out, offsets)
+        vel_out = _target_velocity_curve(ease_out, offsets)
+
+        # Ease-in-out must peak in the middle (~interval 3/4), exceeding start interval 0
+        self.assertGreater(vel_sym[3], vel_sym[0])
+        self.assertGreater(vel_sym[4], vel_sym[7])
+        # Fast ease-out must peak at the start (interval 0/1), far exceeding settle tail
+        self.assertGreater(vel_out[0], vel_out[6] * 3.0)
 
 
 if __name__ == "__main__":

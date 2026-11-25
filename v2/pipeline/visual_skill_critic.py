@@ -9,6 +9,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -31,6 +32,9 @@ class TrajectoryMetrics:
     frames_checked: int
     peak_mad: float
     optical_flow_mean: float
+    easing_curve_corr: float
+    flicker_score: float
+    motion_spike_ratio: float
     caption_clearance_ok: bool
     collision_detected: bool
     passed: bool
@@ -57,6 +61,7 @@ class VisualSkillAudit:
     layer_b: Optional[VlmTasteScore]
     override_applied: bool = False
     override_summary: Optional[str] = None
+    initial_layer_b: Optional[VlmTasteScore] = None
     passed: bool = True
 
 
@@ -89,6 +94,34 @@ def sample_video_frame_rgb(video_path: Path, timestamp_sec: float) -> np.ndarray
     )
     img = Image.open(io.BytesIO(res.stdout)).convert("RGB")
     return np.asarray(img, dtype=np.uint8)
+
+
+def sample_consecutive_rgb_frames(video_path: Path, start_sec: float, count: int = 8) -> list[np.ndarray]:
+    """Decode `count` consecutive native frames via a single FFmpeg call for Nyquist-free flicker checks."""
+    if not video_path.exists():
+        raise FileNotFoundError(f"Video not found: {video_path}")
+    with tempfile.TemporaryDirectory() as tmp:
+        out_pat = str(Path(tmp) / "f_%02d.png")
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-v",
+                "error",
+                "-ss",
+                f"{max(0.0, float(start_sec)):.3f}",
+                "-i",
+                str(video_path),
+                "-frames:v",
+                str(count),
+                out_pat,
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+        paths = sorted(Path(tmp).glob("f_*.png"))
+        return [np.asarray(Image.open(p).convert("RGB"), dtype=np.uint8) for p in paths]
 
 
 def _extract_stage_roi(rgb: np.ndarray) -> np.ndarray:
@@ -141,6 +174,81 @@ def _skill_upward_pan_excursion_px(skill_dict: dict[str, Any]) -> float:
     return min_rel_y
 
 
+_CUBIC_BEZIER_RE = re.compile(
+    r"^cubic-bezier\(\s*([-+]?\d*\.?\d+)\s*,\s*([-+]?\d*\.?\d+)\s*,\s*([-+]?\d*\.?\d+)\s*,\s*([-+]?\d*\.?\d+)\s*\)$",
+    re.IGNORECASE,
+)
+
+
+def _eval_easing_u(easing: str, u: float) -> float:
+    """Evaluate normalized progress [0..1] for linear, spring, or CSS cubic-bezier(x1,y1,x2,y2)."""
+    u_c = max(0.0, min(1.0, float(u)))
+    clean = easing.strip().lower()
+    if clean == "linear" or u_c <= 0.0 or u_c >= 1.0:
+        return u_c
+    if clean == "spring":
+        # Critically slightly underdamped curve matching Remotion spring({damping:14, stiffness:180})
+        return float(1.0 - np.exp(-6.5 * u_c) * (np.cos(10.0 * u_c) + 0.35 * np.sin(10.0 * u_c)))
+    m = _CUBIC_BEZIER_RE.match(clean)
+    if not m:
+        return float(3 * u_c * u_c - 2 * u_c * u_c * u_c)
+    x1, y1, x2, y2 = (float(m.group(i)) for i in range(1, 5))
+    lo, hi, t = 0.0, 1.0, u_c
+    for _ in range(16):
+        mt = 1.0 - t
+        bx = 3.0 * mt * mt * t * x1 + 3.0 * mt * t * t * x2 + t * t * t
+        if bx < u_c:
+            lo = t
+        else:
+            hi = t
+        t = 0.5 * (lo + hi)
+    mt = 1.0 - t
+    return float(3.0 * mt * mt * t * y1 + 3.0 * mt * t * t * y2 + t * t * t)
+
+
+def _target_velocity_curve(skill_dict: dict[str, Any], offsets_ms: list[int]) -> np.ndarray:
+    """Predict expected per-interval step displacement magnitude across offsets_ms."""
+    transforms = skill_dict.get("transforms", [])
+    if len(offsets_ms) < 2 or not transforms:
+        return np.zeros(max(1, len(offsets_ms) - 1), dtype=np.float32)
+
+    vels = np.zeros(len(offsets_ms) - 1, dtype=np.float32)
+    for tr in transforms:
+        delay = float(tr.get("delay_ms", 0))
+        dur = max(1.0, float(tr.get("duration_ms", 500)))
+        easing = str(tr.get("easing", "linear"))
+        amp = abs(float(tr.get("to_val", 0.0)) - float(tr.get("from_val", 0.0)))
+        if amp <= 1e-6:
+            continue
+        norm_weight = amp if tr.get("property") in ("x", "y") else amp * 120.0
+        for i in range(len(offsets_ms) - 1):
+            p0 = _eval_easing_u(easing, (offsets_ms[i] - delay) / dur)
+            p1 = _eval_easing_u(easing, (offsets_ms[i + 1] - delay) / dur)
+            vels[i] += abs(p1 - p0) * norm_weight
+    return vels
+
+
+def compute_flicker_score(frames: list[np.ndarray]) -> float:
+    """
+    Detect rapid high-amplitude brightness strobing across consecutive stage ROIs.
+    Monotonic motion fades yield ~0.0; alternating luma reversals yield high scores.
+    """
+    if len(frames) < 4:
+        return 0.0
+    means = [float(np.mean(_extract_stage_roi(f))) for f in frames]
+    deltas = [means[i + 1] - means[i] for i in range(len(means) - 1)]
+    osc_mags: list[float] = []
+    for i in range(len(deltas) - 1):
+        d0, d1 = deltas[i], deltas[i + 1]
+        if d0 * d1 < 0.0:
+            amp = min(abs(d0), abs(d1))
+            if amp > 2.5:
+                osc_mags.append(amp)
+    if len(osc_mags) < 3:
+        return 0.0
+    return float(np.mean(osc_mags))
+
+
 def evaluate_layer_a_trajectory(
     video_path: Path,
     beat: dict[str, Any],
@@ -148,37 +256,67 @@ def evaluate_layer_a_trajectory(
     stage_top_px: Optional[float] = None,
     caption_bottom_px: Optional[float] = None,
 ) -> TrajectoryMetrics:
-    """Layer A: sample beat motion peaks, measure optical flow + MAD, and verify caption clearance."""
+    """Layer 1 & 2: sample 9 beat timestamps, measure MAD, optical flow, curve correlation, flicker & clearance."""
     beat_id = int(beat["id"])
     skill_id = str(beat["skill_id"])
     start_ms = int(beat["start_ms"])
     end_ms = int(beat["end_ms"])
     span_ms = max(1, end_ms - start_ms)
 
-    sample_ms = [
-        min(end_ms - 1, start_ms + 120),
-        min(end_ms - 1, start_ms + 250),
-        min(end_ms - 1, start_ms + int(span_ms * 0.50)),
-        min(end_ms - 1, start_ms + int(span_ms * 0.90)),
-    ]
+    transforms = skill_dict.get("transforms", [])
+    skill_span = max((int(t.get("delay_ms", 0)) + int(t.get("duration_ms", 0)) for t in transforms), default=span_ms)
+    eval_span = min(span_ms - 1, max(300, skill_span))
+    rel_offsets = [int(round(eval_span * frac)) for frac in np.linspace(0.02, 0.94, 9)]
+    sample_ms = [min(end_ms - 1, start_ms + off) for off in rel_offsets]
     frames = [sample_video_frame_rgb(video_path, ms / 1000.0) for ms in sample_ms]
 
-    peak_mad = 0.0
+    step_mads: list[float] = []
     flow_vals: list[float] = []
     for idx in range(len(frames) - 1):
         mad, flow = compute_motion_energy(frames[idx], frames[idx + 1])
-        peak_mad = max(peak_mad, mad)
+        step_mads.append(mad)
         flow_vals.append(flow)
-    # Also compare frame 0 to peak midpoint directly
-    mad_mid, flow_mid = compute_motion_energy(frames[0], frames[2])
-    peak_mad = max(peak_mad, mad_mid)
-    flow_vals.append(flow_mid)
+
+    # Global displacement MAD vs frame 0 guarantees detection even on slow fades/pans
+    peak_mad = max(step_mads) if step_mads else 0.0
+    for probe_idx in (2, 4, 6, 8):
+        if probe_idx < len(frames):
+            mad_p, flow_p = compute_motion_energy(frames[0], frames[probe_idx])
+            peak_mad = max(peak_mad, mad_p)
+            flow_vals.append(flow_p)
     optical_flow_mean = float(np.mean(flow_vals)) if flow_vals else 0.0
+
+    # Velocity curve correlation against compiled EditingSkill easing profile
+    obs_curve = np.array(flow_vals[: len(rel_offsets) - 1], dtype=np.float32)
+    ref_curve = _target_velocity_curve(skill_dict, rel_offsets)
+    easing_curve_corr = 1.0
+    if len(obs_curve) >= 4 and np.std(obs_curve) > 1e-4 and np.std(ref_curve) > 1e-4:
+        corr_val = float(np.corrcoef(obs_curve, ref_curve)[0, 1])
+        if np.isfinite(corr_val):
+            easing_curve_corr = corr_val
+
+    burst_frames = sample_consecutive_rgb_frames(
+        video_path,
+        start_sec=(start_ms + int(span_ms * 0.25)) / 1000.0,
+        count=8,
+    )
+    flicker_score = max(compute_flicker_score(frames), compute_flicker_score(burst_frames))
+    med_step = float(np.median(step_mads)) if step_mads else 0.0
+    max_step = max(step_mads) if step_mads else 0.0
+    motion_spike_ratio = max_step / max(1.0, med_step)
 
     reasons: list[str] = []
     if peak_mad < 0.8 and optical_flow_mean < 0.05:
         reasons.append(
             f"Near-zero motion energy on beat {beat_id} (peak_mad={peak_mad:.3f}, flow={optical_flow_mean:.3f})."
+        )
+    if flicker_score > 6.0:
+        reasons.append(
+            f"High-frequency flicker detected on beat {beat_id} (flicker_score={flicker_score:.2f} > 6.0)."
+        )
+    if motion_spike_ratio > 6.0 and max_step > 25.0:
+        reasons.append(
+            f"Abrupt motion spike/teleport on beat {beat_id} (max_step={max_step:.1f}, ratio={motion_spike_ratio:.2f})."
         )
 
     collision_detected = False
@@ -192,8 +330,6 @@ def evaluate_layer_a_trajectory(
             )
 
     min_rel_y = _skill_upward_pan_excursion_px(skill_dict)
-    # Full-stage beats have runtime asymmetric [-16, +64] clamping in TechReelV2,
-    # while excessive unattenuated upward pan (< -80px) triggers Layer C pan attenuation.
     if min_rel_y < -80.0 and not skill_dict.get("_stage_attenuated"):
         reasons.append(
             f"Excessive raw upward Y excursion ({min_rel_y:.1f}px) on Beat {beat_id}; attenuating pan amplitude."
@@ -205,6 +341,9 @@ def evaluate_layer_a_trajectory(
         frames_checked=len(frames),
         peak_mad=round(peak_mad, 3),
         optical_flow_mean=round(optical_flow_mean, 3),
+        easing_curve_corr=round(easing_curve_corr, 3),
+        flicker_score=round(flicker_score, 3),
+        motion_spike_ratio=round(motion_spike_ratio, 3),
         caption_clearance_ok=caption_clearance_ok,
         collision_detected=collision_detected,
         passed=len(reasons) == 0,
@@ -376,10 +515,15 @@ def apply_surgical_skill_override(
     skill_dict: dict[str, Any],
     beat_duration_ms: int,
     pan_scale: float = 0.5,
+    max_stage_x: float = 64.0,
+    min_stage_y: float = -16.0,
+    max_stage_y: float = 64.0,
 ) -> tuple[dict[str, Any], str]:
     """
     Layer C: Return a mutated copy of a timeline-embedded EditingSkill (never mutating disk skill.json).
-    Attenuates X/Y pan amplitude, protects upward Y excursion, and fits total span inside beat_duration_ms.
+    Clamps into the effective TechReelV2 runtime stage window BEFORE attenuating by pan_scale so
+    re-renders visibly center framing (e.g. -360 -> clamped -64 -> attenuated -32px) rather than
+    re-saturating the runtime clamp. Also softens extreme scale excursions and fits beat duration.
     """
     patched = copy.deepcopy(skill_dict)
     transforms = patched.get("transforms", [])
@@ -396,11 +540,24 @@ def apply_surgical_skill_override(
             for k in ("from_val", "to_val"):
                 raw_v = float(tr.get(k, 0.0))
                 rel = (raw_v - origin) if abs_origin else raw_v
-                scaled = rel * pan_scale
-                if prop == "y" and scaled < -16.0:
-                    scaled = -16.0
+                if prop == "x":
+                    eff = max(-max_stage_x, min(max_stage_x, rel))
+                    scaled = eff * pan_scale
+                else:
+                    eff = max(min_stage_y, min(max_stage_y, rel))
+                    scaled = max(min_stage_y, eff * pan_scale)
                 tr[k] = round((origin + scaled) if abs_origin else scaled, 2)
-        changes.append(f"{prop} pan *{pan_scale:.2f} (y>=-16)")
+        changes.append(f"{prop} effective_pan *{pan_scale:.2f}")
+
+    scale_items = [t for t in transforms if t.get("property") == "scale"]
+    for tr in scale_items:
+        for k in ("from_val", "to_val"):
+            s = float(tr.get(k, 1.0))
+            eff_s = max(0.85, min(1.25, s))
+            soft_s = 1.0 + (eff_s - 1.0) * max(0.5, pan_scale)
+            tr[k] = round(soft_s, 3)
+    if scale_items:
+        changes.append("scale softened toward 1.0")
 
     # Guarantee total skill duration fits cleanly inside 88% of actual beat duration
     max_allowed_ms = max(400, int(beat_duration_ms * 0.88))
@@ -497,6 +654,7 @@ def audit_rendered_skills(
             for idx, p2 in enumerate(audits_p2):
                 p2.override_applied = audits[idx].override_applied
                 p2.override_summary = audits[idx].override_summary
+                p2.initial_layer_b = audits[idx].layer_b
             return audits_p2
 
     return audits

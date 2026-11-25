@@ -373,9 +373,14 @@ def run_v2_pipeline(
                 if au.layer_b and not au.layer_b.skipped
                 else "vlm=skipped"
             )
+            p1_prefix = (
+                f"p1(frame={au.initial_layer_b.framing_balance})->"
+                if au.initial_layer_b and not au.initial_layer_b.skipped
+                else ""
+            )
             ov = f" [OVERRIDE: {au.override_summary}]" if au.override_applied else ""
             print(
-                f"    -> Beat {au.beat_id} ({au.skill_id}): mad={au.layer_a.peak_mad:.2f}, flow={au.layer_a.optical_flow_mean:.2f}, {b_summary}, pass={au.passed}{ov}"
+                f"    -> Beat {au.beat_id} ({au.skill_id}): mad={au.layer_a.peak_mad:.2f}, flow={au.layer_a.optical_flow_mean:.2f}, corr={au.layer_a.easing_curve_corr:.2f}, flicker={au.layer_a.flicker_score:.2f}, {p1_prefix}{b_summary}, pass={au.passed}{ov}"
             )
     return out_mp4
 
