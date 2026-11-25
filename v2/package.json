@@ -9,7 +9,7 @@
     "validate:safezone": "tsx scripts/validate_safe_zone.ts",
     "critic": "tsx scripts/run_critic.ts",
     "verify:noop": "tsx scripts/verify_instrumentation_noop.ts",
-    "test": "tsx --test tests/critic.test.ts",
+    "test": "tsx --test tests/critic.test.ts tests/skill_motion.test.ts",
     "render:test": "tsx scripts/render_v2.ts --timeline schema/dummy_timeline.json --out out/test_5s_v2.mp4",
     "typecheck": "tsc --noEmit"
   },

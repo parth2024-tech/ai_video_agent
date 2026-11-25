@@ -93,6 +93,7 @@ def _ephemeral_ollama_server(explicit_url: Optional[str] = None) -> Iterator[str
         ollama_env = os.environ.copy()
         ollama_env.pop("CUDA_VISIBLE_DEVICES", None)
         ollama_env["OLLAMA_HOST"] = f"127.0.0.1:{port}"
+        ollama_env.setdefault("OLLAMA_KEEP_ALIVE", "0")
         proc = subprocess.Popen(
             ["ollama", "serve"],
             env=ollama_env,

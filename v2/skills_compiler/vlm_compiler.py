@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import subprocess
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -128,6 +129,35 @@ def _infer_source_nle(
     return None
 
 
+def check_vram_for_ollama(min_free_mib: int = 2200) -> Optional[int]:
+    """Fail fast before spawning local Ollama VLM when GPU free VRAM is below threshold."""
+    explicit_host = os.environ.get("OLLAMA_HOST", "")
+    if explicit_host and not explicit_host.startswith(("127.0.0.1", "localhost")):
+        return None
+    try:
+        proc = subprocess.run(
+            ["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if proc.returncode != 0:
+            return None
+        free_vals = [int(line.strip()) for line in proc.stdout.splitlines() if line.strip().isdigit()]
+        if not free_vals:
+            return None
+        max_free = max(free_vals)
+        if max_free < min_free_mib:
+            raise RuntimeError(
+                f"Insufficient free GPU VRAM for local Ollama VLM ({max_free} MiB free < {min_free_mib} MiB required). "
+                "Wait for or stop competing GPU processes, or export GEMINI_API_KEY."
+            )
+        return max_free
+    except FileNotFoundError:
+        return None
+
+
 def _ollama_vlm_chat(
     base_url: str,
     model: str,
@@ -148,6 +178,7 @@ def _ollama_vlm_chat(
     payload = {
         "model": model,
         "stream": False,
+        "keep_alive": 0,
         "format": EditingSkill.model_json_schema(),
         "options": {"temperature": 0.1, "num_ctx": 8192, "num_predict": 1000},
         "messages": [
@@ -167,6 +198,7 @@ def call_ollama_vlm(
     image_paths: list[Path],
     explicit_url: Optional[str] = None,
 ) -> tuple[str, str]:
+    check_vram_for_ollama()
     with _ephemeral_ollama_server(explicit_url) as base_url:
         model = _pick_ollama_vlm_model(base_url)
         return _ollama_vlm_chat(base_url, model, system_prompt, user_prompt, image_paths), f"ollama:{model}"
@@ -207,7 +239,8 @@ def _build_compiler_user_prompt(
     instructions = (
         "INSTRUCTIONS:\n"
         "- skill_id MUST be lowercase snake_case ending in _v1 (e.g. smooth_zoom_in_v1).\n"
-        "- Read Scale and Position numbers directly from the top-left Effect Controls panel in the images (divide Premiere Scale % by 100 so 100.0 becomes 1.0).\n"
+        "- Read Scale, Position, Rotation, Opacity, and easing/velocity graph shape from Effect Controls (divide Premiere Scale % by 100 so 100.0 becomes 1.0).\n"
+        "- Use delay_ms >= 0 on transforms[] to represent multi-phase sequences (e.g. zoom in delay_ms=0 duration_ms=500, then zoom out delay_ms=1500 duration_ms=500).\n"
         "- Keep after_window_sec equal to windows.after_preview from TUTORIAL_EVIDENCE unless a clearly better non-outro playback window is observed.\n"
         "- transforms[].easing MUST ONLY be 'linear', 'spring', or 'cubic-bezier(x1, y1, x2, y2)' (NEVER 'remotion_spring' or 'remotion_interpolate').\n"
         "- compiler_target MUST be 'remotion_spring' if any transform uses easing='spring', or 'remotion_interpolate' for 'linear' / 'cubic-bezier(...)'.\n"
@@ -373,6 +406,7 @@ def compile_skill_with_vlm(
         model_label = f"gemini:{os.environ.get('GEMINI_VLM_MODEL') or os.environ.get('GEMINI_MODEL', 'gemini-2.5-flash')}"
         return _run_loop(lambda s, u, imgs: (call_gemini_vlm(gemini_key, s, u, imgs), model_label))
 
+    check_vram_for_ollama()
     with _ephemeral_ollama_server(os.environ.get("OLLAMA_HOST")) as base_url:
         model = _pick_ollama_vlm_model(base_url)
         provider_label = f"ollama:{model}"

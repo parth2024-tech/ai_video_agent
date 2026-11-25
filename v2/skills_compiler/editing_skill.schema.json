@@ -60,6 +60,14 @@
           "title": "To Val",
           "type": "number"
         },
+        "delay_ms": {
+          "default": 0,
+          "description": "Start delay in milliseconds relative to skill trigger (enables multi-phase sequences)",
+          "maximum": 30000,
+          "minimum": 0,
+          "title": "Delay Ms",
+          "type": "integer"
+        },
         "duration_ms": {
           "exclusiveMinimum": 0,
           "maximum": 5000,

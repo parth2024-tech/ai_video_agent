@@ -32,6 +32,12 @@ class KeyframeTransform(BaseModel):
     property: Literal["scale", "x", "y", "rotation", "opacity", "blur_px", "crop_y"]
     from_val: float
     to_val: float
+    delay_ms: int = Field(
+        default=0,
+        ge=0,
+        le=30000,
+        description="Start delay in milliseconds relative to skill trigger (enables multi-phase sequences)",
+    )
     duration_ms: int = Field(gt=0, le=5000)
     easing: str = Field(description="CSS cubic-bezier(...) or 'linear' or 'spring'")
 

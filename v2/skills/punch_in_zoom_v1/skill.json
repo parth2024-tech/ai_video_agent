@@ -1,0 +1,48 @@
+{
+  "schema_version": "editing-skill-v1",
+  "skill_id": "punch_in_zoom_v1",
+  "name": "Premiere Pro - How To Do A Punch In Zoom Effect",
+  "category": "motion_graphics",
+  "source_url": "https://www.youtube.com/watch?v=r7rAnzLXklg",
+  "source_nle": "premiere",
+  "narrative_intent": [
+    "use a punch-in zoom transition to create a sudden and dramatic effect in video editing"
+  ],
+  "trigger_condition": "when the audio cue is 'hit' or 'pop'",
+  "anti_patterns": [
+    "overusing this technique as it can be distracting if not used sparingly",
+    "using punch-in zooms to create a sudden change in pace that doesn't serve the narrative"
+  ],
+  "transforms": [
+    {
+      "property": "scale",
+      "from_val": 1.0,
+      "to_val": 2.5,
+      "duration_ms": 3000,
+      "easing": "cubic-bezier(0.42, 0, 0.58, 1)"
+    },
+    {
+      "property": "x",
+      "from_val": -96.7,
+      "to_val": 96.7,
+      "duration_ms": 3000,
+      "easing": "cubic-bezier(0.42, 0, 0.58, 1)"
+    },
+    {
+      "property": "y",
+      "from_val": -96.7,
+      "to_val": 96.7,
+      "duration_ms": 3000,
+      "easing": "cubic-bezier(0.42, 0, 0.58, 1)"
+    }
+  ],
+  "hold_ms": 0,
+  "audio_cues": [],
+  "before_window_sec": null,
+  "after_window_sec": [
+    100.96,
+    107.76
+  ],
+  "compiler_target": "remotion_interpolate",
+  "implementation_notes": "use a punch-in zoom transition to create a sudden and dramatic effect in video editing"
+}

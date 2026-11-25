@@ -10,6 +10,7 @@ import tempfile
 import unittest
 import wave
 from pathlib import Path
+from unittest.mock import patch
 
 import jsonschema
 import numpy as np
@@ -30,6 +31,7 @@ from v2.skills_compiler.skill_schema import (
     EditingSkill,
     validate_and_finalize_skill,
 )
+from v2.skills_compiler.vlm_compiler import check_vram_for_ollama
 
 
 def _valid_skill_dict() -> dict:
@@ -170,6 +172,46 @@ class TestPhase1Deconstructor(unittest.TestCase):
         bad_interp_target["compiler_target"] = "remotion_spring"
         with self.assertRaises(ValidationError):
             EditingSkill.model_validate(bad_interp_target)
+
+        # Compound multi-phase transforms via delay_ms (zoom in -> hold -> zoom out)
+        compound = _valid_skill_dict()
+        compound["transforms"] = [
+            {
+                "property": "scale",
+                "from_val": 1.0,
+                "to_val": 2.0,
+                "delay_ms": 0,
+                "duration_ms": 500,
+                "easing": "cubic-bezier(0.16, 1, 0.3, 1)",
+            },
+            {
+                "property": "scale",
+                "from_val": 2.0,
+                "to_val": 1.0,
+                "delay_ms": 1500,
+                "duration_ms": 500,
+                "easing": "cubic-bezier(0.42, 0, 0.58, 1)",
+            },
+        ]
+        parsed_compound = EditingSkill.model_validate(compound)
+        self.assertEqual(parsed_compound.transforms[0].delay_ms, 0)
+        self.assertEqual(parsed_compound.transforms[1].delay_ms, 1500)
+
+        compound["transforms"][1]["delay_ms"] = -10
+        with self.assertRaises(ValidationError):
+            EditingSkill.model_validate(compound)
+
+    def test_vram_preflight_fails_fast_under_threshold(self) -> None:
+        fake_proc = subprocess.CompletedProcess(
+            args=["nvidia-smi"],
+            returncode=0,
+            stdout="1250\n",
+            stderr="",
+        )
+        with patch("v2.skills_compiler.vlm_compiler.subprocess.run", return_value=fake_proc):
+            with self.assertRaises(RuntimeError) as ctx:
+                check_vram_for_ollama(min_free_mib=2200)
+            self.assertIn("Insufficient free GPU VRAM", str(ctx.exception))
 
     def test_fluff_filter_drops_sponsor_and_keeps_editing_windows(self) -> None:
         transcript = [
