@@ -21,7 +21,7 @@ from v2.pipeline.align_whisperx import WhisperXAligner
 from v2.pipeline.cache import StageCache, hash_directory_manifest, sha256_file, sha256_json
 from v2.pipeline.director_agent import generate_grounded_script_plan
 from v2.pipeline.repo_ingestor import RepoFacts, ingest_repo
-from v2.pipeline.script_planner import ScriptPlan, build_script_plan
+from v2.pipeline.script_planner import ScriptPlan, apply_style_to_script_plan, build_script_plan
 from v2.pipeline.sfx_mixer import (
     DEFAULT_SFX_DIR,
     DSP_SPEC_VERSION,
@@ -34,6 +34,7 @@ from v2.pipeline.tts_kokoro import KokoroSynthesizer, SynthesizedBeat
 from v2.pipeline.visual_skill_critic import audit_and_refine_rendered_skills
 from v2.schema.timeline_model import VideoTimelineV2
 from v2.skills_compiler.skill_retriever import load_compiled_skills, skill_duration_ms
+from v2.skills_compiler.style_retriever import select_style_for_topic
 
 
 V2_ROOT = REPO_ROOT / "v2"
@@ -49,6 +50,7 @@ def build_timeline_dict(
     words: list[dict[str, Any]],
     sfx_events: list[dict[str, Any]],
     skills_by_id: dict[str, Any] | None = None,
+    style: Any = None,
 ) -> dict[str, Any]:
     beats_out: list[dict[str, Any]] = []
     embedded_skills: dict[str, Any] = {}
@@ -76,7 +78,7 @@ def build_timeline_dict(
             embedded_skills[skill_id] = s_obj.model_dump() if hasattr(s_obj, "model_dump") else s_obj
         beats_out.append(beat_dict)
 
-    return {
+    out_dict: dict[str, Any] = {
         "version": "2.0",
         "topic": topic,
         "fps": fps,
@@ -94,6 +96,9 @@ def build_timeline_dict(
         "sfx_events": sfx_events,
         "skills": embedded_skills,
     }
+    if style is not None:
+        out_dict["style"] = style.model_dump() if hasattr(style, "model_dump") else style
+    return out_dict
 
 
 def _sfx_pack_fingerprint(sfx_dir: Path) -> str:
@@ -111,6 +116,7 @@ def run_v2_pipeline(
     concurrency: int = 2,
     skip_render: bool = False,
     use_cache: bool = True,
+    style: str = "auto",
 ) -> Path:
     work_dir = V2_ROOT / "out" / "run_artifacts"
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -136,17 +142,28 @@ def run_v2_pipeline(
             f"    -> Grounded {facts.owner}/{facts.repo_name} ({facts.primary_language}, "
             f"{facts.stars_display or 'N/A'} stars, {len(facts.cli_commands)} CLI snippets)"
         )
-        print("✍️  [1/5] Generating critic-verified choreography via Director Agent...")
-        plan, provider = generate_grounded_script_plan(
-            facts, cache_dir=CACHE_DIR, use_cache=use_cache
+        selected_style = select_style_for_topic(
+            f"{facts.repo_name} {facts.primary_language} {facts.tagline} {' '.join(facts.key_features[:4])}",
+            requested_style=style,
         )
-        print(f"    -> Passed grounding & retention critic via {provider} ({len(plan.beats)} beats).")
+        print(f"✍️  [1/5] Generating critic-verified choreography via Director Agent (style={selected_style.style_id})...")
+        plan, provider = generate_grounded_script_plan(
+            facts, cache_dir=CACHE_DIR, use_cache=use_cache, style=selected_style
+        )
+        print(f"    -> Passed grounding & retention critic via {provider} ({len(plan.beats)} beats, style={selected_style.style_id}).")
         if out_mp4 is None:
             safe_slug = "".join(c if c.isalnum() or c in "-_" else "_" for c in facts.repo_name.lower())
             out_mp4 = V2_ROOT / "out" / f"{safe_slug}_v2.mp4"
     else:
-        print(f"✍️  [1/5] Planning choreography for '{topic}'...")
-        plan = build_script_plan(topic)
+        selected_style = select_style_for_topic(topic, requested_style=style)
+        print(f"✍️  [1/5] Planning choreography for '{topic}' (style={selected_style.style_id})...")
+        base_plan = build_script_plan(topic)
+        compiled_skill_ids = list(load_compiled_skills().keys())
+        plan = (
+            base_plan
+            if (style == "auto" and selected_style.style_id == "dark_macbook_studio_v1" and not compiled_skill_ids)
+            else apply_style_to_script_plan(base_plan, selected_style, available_skill_ids=compiled_skill_ids)
+        )
         if out_mp4 is None:
             safe_slug = "".join(c if c.isalnum() or c in "-_" else "_" for c in topic.lower().replace(" ", "_")).strip("_") or "video"
             out_mp4 = V2_ROOT / "out" / f"{safe_slug}_v2.mp4"
@@ -321,6 +338,7 @@ def run_v2_pipeline(
         words=words,
         sfx_events=sfx_events,
         skills_by_id=skills_by_id,
+        style=plan.style,
     )
     # Validate via Single Source of Truth Pydantic v2 model + exported JSON Schema
     VideoTimelineV2.model_validate(timeline)
@@ -398,6 +416,7 @@ def main() -> None:
     parser.add_argument("--concurrency", type=int, default=2, help="Chromium render concurrency (2 for 4 GB VRAM)")
     parser.add_argument("--no-cache", action="store_true", help="Bypass SHA-256 stage cache")
     parser.add_argument("--skip-render", action="store_true", help="Stop after generating timeline.json and master_audio.wav")
+    parser.add_argument("--style", type=str, default="auto", help="Video style ID or 'auto' to pick a diverse learned style")
     args = parser.parse_args()
 
     out_path: Path | None = None
@@ -417,6 +436,7 @@ def main() -> None:
         concurrency=args.concurrency,
         skip_render=args.skip_render,
         use_cache=not args.no_cache,
+        style=args.style,
     )
     print(f"🎉 [v2 Complete] Output ready: {result}")
 

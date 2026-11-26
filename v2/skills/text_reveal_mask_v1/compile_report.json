@@ -1,0 +1,78 @@
+{
+  "spec_version": "tutorial-deconstructor-v1",
+  "provider": "ollama:qwen2.5vl:3b",
+  "source_url": "https://www.youtube.com/watch?v=wfAmiYYk2z4",
+  "fps_assumed": 30.0,
+  "warnings": [],
+  "windows": {
+    "before_preview": null,
+    "parameter_setup": [
+      22.39,
+      67.17
+    ],
+    "after_preview": [
+      67.17,
+      76.17
+    ],
+    "fps_hint": 30.0
+  },
+  "keyframes": [
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/0cd0740bbd90/keyframes/setup_kf_001.jpg",
+      "timestamp_sec": 25.234,
+      "tag": "setup_scene"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/0cd0740bbd90/keyframes/setup_kf_002.jpg",
+      "timestamp_sec": 34.618,
+      "tag": "setup_scene"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/0cd0740bbd90/keyframes/setup_kf_003.jpg",
+      "timestamp_sec": 46.129,
+      "tag": "setup_scene"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/0cd0740bbd90/keyframes/setup_kf_004.jpg",
+      "timestamp_sec": 57.516,
+      "tag": "setup_scene"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/0cd0740bbd90/keyframes/setup_kf_005.jpg",
+      "timestamp_sec": 61.144,
+      "tag": "setup_scene"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/0cd0740bbd90/keyframes/setup_kf_006.jpg",
+      "timestamp_sec": 64.314,
+      "tag": "setup_scene"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/0cd0740bbd90/keyframes/after_kf_001.jpg",
+      "timestamp_sec": 68.193,
+      "tag": "after_scene"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/0cd0740bbd90/keyframes/after_kf_002.jpg",
+      "timestamp_sec": 73.991,
+      "tag": "after_scene"
+    }
+  ],
+  "transients": [
+    {
+      "timestamp_sec": 70.62,
+      "relative_ms": 3450,
+      "peak_db": -17.94,
+      "spectral_centroid_hz": 383.4,
+      "rough_kind": "whoosh"
+    },
+    {
+      "timestamp_sec": 71.92,
+      "relative_ms": 4750,
+      "peak_db": -16.09,
+      "spectral_centroid_hz": 351.5,
+      "rough_kind": "whoosh"
+    }
+  ],
+  "reference_clip": "v2/skills/text_reveal_mask_v1/reference_after.mp4"
+}

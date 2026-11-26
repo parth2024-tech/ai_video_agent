@@ -1,0 +1,241 @@
+{
+  "$defs": {
+    "AudioCue": {
+      "properties": {
+        "sfx_type": {
+          "enum": [
+            "whoosh",
+            "riser",
+            "hit",
+            "pop",
+            "click",
+            "glitch",
+            "none"
+          ],
+          "title": "Sfx Type",
+          "type": "string"
+        },
+        "offset_ms": {
+          "description": "Milliseconds relative to visual trigger (negative = before cut)",
+          "maximum": 5000,
+          "minimum": -5000,
+          "title": "Offset Ms",
+          "type": "integer"
+        },
+        "gain_db": {
+          "default": -14.0,
+          "maximum": 0.0,
+          "minimum": -30.0,
+          "title": "Gain Db",
+          "type": "number"
+        }
+      },
+      "required": [
+        "sfx_type",
+        "offset_ms"
+      ],
+      "title": "AudioCue",
+      "type": "object"
+    },
+    "KeyframeTransform": {
+      "properties": {
+        "property": {
+          "enum": [
+            "scale",
+            "x",
+            "y",
+            "rotation",
+            "opacity",
+            "blur_px",
+            "crop_y"
+          ],
+          "title": "Property",
+          "type": "string"
+        },
+        "from_val": {
+          "title": "From Val",
+          "type": "number"
+        },
+        "to_val": {
+          "title": "To Val",
+          "type": "number"
+        },
+        "delay_ms": {
+          "default": 0,
+          "description": "Start delay in milliseconds relative to skill trigger (enables multi-phase sequences)",
+          "maximum": 30000,
+          "minimum": 0,
+          "title": "Delay Ms",
+          "type": "integer"
+        },
+        "duration_ms": {
+          "exclusiveMinimum": 0,
+          "maximum": 5000,
+          "title": "Duration Ms",
+          "type": "integer"
+        },
+        "easing": {
+          "description": "CSS cubic-bezier(...) or 'linear' or 'spring'",
+          "title": "Easing",
+          "type": "string"
+        }
+      },
+      "required": [
+        "property",
+        "from_val",
+        "to_val",
+        "duration_ms",
+        "easing"
+      ],
+      "title": "KeyframeTransform",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "schema_version": {
+      "default": "editing-skill-v1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "skill_id": {
+      "description": "snake_case unique identifier, e.g., punch_in_emphasis_v1",
+      "title": "Skill Id",
+      "type": "string"
+    },
+    "name": {
+      "maxLength": 120,
+      "minLength": 3,
+      "title": "Name",
+      "type": "string"
+    },
+    "category": {
+      "enum": [
+        "transition",
+        "motion_graphics",
+        "kinetic_typography",
+        "camera_move",
+        "pacing_cut",
+        "color_grade"
+      ],
+      "title": "Category",
+      "type": "string"
+    },
+    "source_url": {
+      "minLength": 3,
+      "title": "Source Url",
+      "type": "string"
+    },
+    "source_nle": {
+      "enum": [
+        "premiere",
+        "after_effects",
+        "davinci",
+        "capcut",
+        "final_cut",
+        "other"
+      ],
+      "title": "Source Nle",
+      "type": "string"
+    },
+    "narrative_intent": {
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Narrative Intent",
+      "type": "array"
+    },
+    "trigger_condition": {
+      "maxLength": 320,
+      "minLength": 5,
+      "title": "Trigger Condition",
+      "type": "string"
+    },
+    "anti_patterns": {
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Anti Patterns",
+      "type": "array"
+    },
+    "transforms": {
+      "items": {
+        "$ref": "#/$defs/KeyframeTransform"
+      },
+      "minItems": 1,
+      "title": "Transforms",
+      "type": "array"
+    },
+    "hold_ms": {
+      "default": 0,
+      "maximum": 30000,
+      "minimum": 0,
+      "title": "Hold Ms",
+      "type": "integer"
+    },
+    "audio_cues": {
+      "items": {
+        "$ref": "#/$defs/AudioCue"
+      },
+      "title": "Audio Cues",
+      "type": "array"
+    },
+    "before_window_sec": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "number"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "[start, end]",
+      "title": "Before Window Sec"
+    },
+    "after_window_sec": {
+      "description": "[start, end] of the final result preview",
+      "items": {
+        "type": "number"
+      },
+      "title": "After Window Sec",
+      "type": "array"
+    },
+    "compiler_target": {
+      "enum": [
+        "remotion_spring",
+        "remotion_interpolate",
+        "ffmpeg_filter",
+        "shader_glsl"
+      ],
+      "title": "Compiler Target",
+      "type": "string"
+    },
+    "implementation_notes": {
+      "maxLength": 1000,
+      "minLength": 5,
+      "title": "Implementation Notes",
+      "type": "string"
+    }
+  },
+  "required": [
+    "skill_id",
+    "name",
+    "category",
+    "source_url",
+    "source_nle",
+    "narrative_intent",
+    "trigger_condition",
+    "anti_patterns",
+    "transforms",
+    "after_window_sec",
+    "compiler_target",
+    "implementation_notes"
+  ],
+  "title": "EditingSkill",
+  "type": "object"
+}

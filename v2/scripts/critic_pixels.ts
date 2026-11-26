@@ -128,8 +128,15 @@ function sampleCaptionContrast(
     };
   }
   lumSamples.sort((a, b) => a - b);
-  const bgLum = lumSamples[Math.floor(lumSamples.length * 0.15)];
-  const renderedFgLum = lumSamples[Math.floor(lumSamples.length * 0.98)];
+  // Estimate backdrop luminance via median (handles both dark studios and light/warm_paper canvases cleanly)
+  const medianLum = lumSamples[Math.floor(lumSamples.length * 0.5)];
+  const isLightBackdrop = medianLum > 0.45;
+  const bgLum = isLightBackdrop
+    ? lumSamples[Math.floor(lumSamples.length * 0.85)]
+    : lumSamples[Math.floor(lumSamples.length * 0.15)];
+  const renderedFgLum = isLightBackdrop
+    ? lumSamples[Math.floor(lumSamples.length * 0.02)]
+    : lumSamples[Math.floor(lumSamples.length * 0.98)];
 
   let minActiveContrast = contrastRatio(renderedFgLum, bgLum);
   let worstActive = "rendered-p98";

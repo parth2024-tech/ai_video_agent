@@ -286,7 +286,27 @@ def _default_text_llm_call(system_prompt: str, user_prompt: str) -> Optional[str
     try:
         with _ephemeral_ollama_server(explicit_ollama) as base_url:
             model = _pick_ollama_model(base_url)
-            return _call_ollama(base_url, model, system_prompt, user_prompt, temperature=0.1)
+            resp = httpx.post(
+                f"{base_url}/api/chat",
+                json={
+                    "model": model,
+                    "stream": False,
+                    "keep_alive": 0,
+                    "think": False,
+                    "format": "json",
+                    "options": {"temperature": 0.1, "num_ctx": 2048, "num_predict": 220},
+                    "messages": [
+                        {"role": "system", "content": f"/no_think\n{system_prompt}"},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                },
+                timeout=45.0,
+            )
+            if resp.status_code == 400 and "think" in resp.text.lower():
+                return _call_ollama(base_url, model, system_prompt, user_prompt, temperature=0.1)
+            resp.raise_for_status()
+            msg = resp.json().get("message", {})
+            return str(msg.get("content") or msg.get("thinking") or "")
     except Exception:
         return None
 

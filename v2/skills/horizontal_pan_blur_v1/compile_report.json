@@ -1,0 +1,68 @@
+{
+  "spec_version": "tutorial-deconstructor-v1",
+  "provider": "ollama:qwen2.5vl:3b",
+  "source_url": "https://www.youtube.com/watch?v=fROu2rtCRB4",
+  "fps_assumed": 30.0,
+  "warnings": [],
+  "windows": {
+    "before_preview": null,
+    "parameter_setup": [
+      4.4,
+      49.14
+    ],
+    "after_preview": [
+      49.14,
+      55.33
+    ],
+    "fps_hint": 30.0
+  },
+  "keyframes": [
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/03c2f2917877/keyframes/setup_kf_001.jpg",
+      "timestamp_sec": 4.438,
+      "tag": "setup_scene"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/03c2f2917877/keyframes/setup_kf_002.jpg",
+      "timestamp_sec": 7.774,
+      "tag": "setup_scene"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/03c2f2917877/keyframes/setup_kf_003.jpg",
+      "timestamp_sec": 10.344,
+      "tag": "setup_scene"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/03c2f2917877/keyframes/setup_uniform_01.jpg",
+      "timestamp_sec": 29.007,
+      "tag": "setup_uniform"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/03c2f2917877/keyframes/setup_uniform_02.jpg",
+      "timestamp_sec": 42.429,
+      "tag": "setup_uniform"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/03c2f2917877/keyframes/setup_uniform_03.jpg",
+      "timestamp_sec": 46.456,
+      "tag": "setup_uniform"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/03c2f2917877/keyframes/after_kf_001.jpg",
+      "timestamp_sec": 53.82,
+      "tag": "after_scene"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/03c2f2917877/keyframes/after_kf_002.jpg",
+      "timestamp_sec": 53.921,
+      "tag": "after_scene"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/03c2f2917877/keyframes/after_kf_003.jpg",
+      "timestamp_sec": 53.954,
+      "tag": "after_scene"
+    }
+  ],
+  "transients": [],
+  "reference_clip": "v2/skills/horizontal_pan_blur_v1/reference_after.mp4"
+}

@@ -18,7 +18,8 @@ export type Id = number;
 export type StartMs = number;
 export type EndMs = number;
 export type Eyebrow = string;
-export type ShotType = "laptop_3d" | "kinetic_hook" | "flow_diagram";
+export type ShotType =
+  "laptop_3d" | "kinetic_hook" | "flow_diagram" | "editorial_card" | "bento_metrics" | "split_compare";
 export type CameraMode = "HERO_ISOMETRIC" | "SCREEN_FOCUS" | "KEYBOARD_MACRO" | "WIDE_DESK";
 export type AccentColor = string;
 export type DisplayText = string;
@@ -102,6 +103,20 @@ export type BeforeWindowSec = number[] | null;
 export type AfterWindowSec = number[];
 export type CompilerTarget = "remotion_spring" | "remotion_interpolate" | "ffmpeg_filter" | "shader_glsl";
 export type ImplementationNotes = string;
+export type StyleId = string;
+export type Name1 = string;
+export type SurfacePolarity = "dark" | "light" | "warm_paper";
+export type BackgroundHex = string;
+export type SurfaceCardHex = string;
+export type SurfaceBorderHex = string;
+export type TextPrimaryHex = string;
+export type TextMutedHex = string;
+export type BackdropTexture = "none" | "subtle_grid" | "paper_grain" | "blueprint_grid" | "radial_glow";
+export type FontFamilyHeading = "sans" | "serif" | "mono";
+export type CaptionStyle = "figma_box" | "marker_highlight" | "word_pop_block" | "minimal_underline";
+export type CaptionUppercase = boolean;
+export type LetterboxBars = boolean;
+export type DefaultEasing = string;
 
 /**
  * Canonical timeline manifest for the v2 Remotion + Audio/NVENC pipeline.
@@ -118,6 +133,7 @@ export interface VideoTimelineV2 {
   words: Words;
   sfx_events: SfxEvents;
   skills?: Skills;
+  style?: VideoStyleSpec | null;
 }
 export interface SafeZone {
   top: Top;
@@ -208,4 +224,20 @@ export interface AudioCue {
   offset_ms: OffsetMs;
   gain_db?: GainDb1;
   [k: string]: unknown;
+}
+export interface VideoStyleSpec {
+  style_id: StyleId;
+  name: Name1;
+  surface_polarity?: SurfacePolarity;
+  background_hex: BackgroundHex;
+  surface_card_hex: SurfaceCardHex;
+  surface_border_hex: SurfaceBorderHex;
+  text_primary_hex: TextPrimaryHex;
+  text_muted_hex: TextMutedHex;
+  backdrop_texture?: BackdropTexture;
+  font_family_heading?: FontFamilyHeading;
+  caption_style?: CaptionStyle;
+  caption_uppercase?: CaptionUppercase;
+  letterbox_bars?: LetterboxBars;
+  default_easing?: DefaultEasing;
 }

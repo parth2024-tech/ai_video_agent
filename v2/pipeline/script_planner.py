@@ -6,10 +6,19 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 from v2.pipeline.pronunciation import normalize_for_tts
+from v2.schema.timeline_model import VideoStyleSpec
+from v2.skills_compiler.style_schema import VideoStyleProfile
 
 
 CameraMode = Literal["HERO_ISOMETRIC", "SCREEN_FOCUS", "KEYBOARD_MACRO", "WIDE_DESK"]
-ShotType = Literal["laptop_3d", "kinetic_hook", "flow_diagram"]
+ShotType = Literal[
+    "laptop_3d",
+    "kinetic_hook",
+    "flow_diagram",
+    "editorial_card",
+    "bento_metrics",
+    "split_compare",
+]
 ScreenMode = Literal[
     "terminal_remotes",
     "cloud_transfer",
@@ -19,6 +28,26 @@ ScreenMode = Literal[
     "cta_dm",
 ]
 LineTone = Literal["cyan", "emerald", "amber", "rose", "slate"]
+
+
+def style_profile_to_spec(style: VideoStyleProfile) -> VideoStyleSpec:
+    """Convert a learned VideoStyleProfile into the strict timeline.schema.json VideoStyleSpec."""
+    return VideoStyleSpec(
+        style_id=style.style_id,
+        name=style.name,
+        surface_polarity=style.surface_polarity,
+        background_hex=style.background_hex,
+        surface_card_hex=style.surface_card_hex,
+        surface_border_hex=style.surface_border_hex,
+        text_primary_hex=style.text_primary_hex,
+        text_muted_hex=style.text_muted_hex,
+        backdrop_texture=style.backdrop_texture,
+        font_family_heading=style.font_family_heading,
+        caption_style=style.caption_style,
+        caption_uppercase=style.caption_uppercase,
+        letterbox_bars=style.letterbox_bars,
+        default_easing=style.default_easing,
+    )
 
 
 class ScreenLineSpec(BaseModel):
@@ -62,6 +91,36 @@ class ScriptPlan(BaseModel):
     topic: str = Field(..., min_length=1)
     product_name: str = Field(..., min_length=1)
     beats: list[BeatPlan] = Field(..., min_length=1)
+    style: Optional[VideoStyleSpec] = None
+
+
+def apply_style_to_script_plan(
+    plan: ScriptPlan,
+    style: VideoStyleProfile,
+    available_skill_ids: Optional[list[str]] = None,
+) -> ScriptPlan:
+    """Adapt an existing ScriptPlan to a chosen VideoStyleProfile without mutating callers."""
+    updated = plan.model_copy(deep=True)
+    updated.style = style_profile_to_spec(style)
+    shot_cycle = list(style.preferred_shot_mix) or ["editorial_card", "bento_metrics", "split_compare"]
+    accents = list(style.accent_palette) or ["#00F0FF", "#10B981", "#FBBF24"]
+
+    for idx, beat in enumerate(updated.beats):
+        beat.accent_color = accents[idx % len(accents)]
+        if style.style_id != "dark_macbook_studio_v1":
+            # Rotate non-classic styles across preferred shot primitives (limit laptop_3d so we showcase cards/bento/split too)
+            candidate_shot = shot_cycle[idx % len(shot_cycle)]
+            if candidate_shot != "laptop_3d" or (idx == 2):
+                beat.shot_type = candidate_shot  # type: ignore[assignment]
+            else:
+                non_laptop = [s for s in shot_cycle if s != "laptop_3d"]
+                if non_laptop:
+                    beat.shot_type = non_laptop[idx % len(non_laptop)]  # type: ignore[assignment]
+        if available_skill_ids and beat.skill_id is None:
+            # Restraint: apply at most on 2 spaced non-opening beats when no explicit skill was set
+            if idx in (1, 4):
+                beat.skill_id = available_skill_ids[idx % len(available_skill_ids)]
+    return updated
 
 
 def _beat(

@@ -1,0 +1,53 @@
+{
+  "schema_version": "editing-skill-v1",
+  "skill_id": "text_reveal_mask_v1",
+  "name": "Text Reveal Masking in Adobe Premiere (1-Minute Tutorial)",
+  "category": "motion_graphics",
+  "source_url": "https://www.youtube.com/watch?v=wfAmiYYk2z4",
+  "source_nle": "premiere",
+  "narrative_intent": [
+    "Create a text reveal mask with smooth transitions.",
+    "Use easing for a natural animation feel.",
+    "Apply feathering to the mask for softness."
+  ],
+  "trigger_condition": "The video starts with a black screen and fades in to reveal the title 'Text Reveal Masking in Adobe Premiere (1-Minute Tutorial)' on a blue background. The text is centered, white, and reads clearly.",
+  "anti_patterns": [
+    "Avoid using too many complex animations that could confuse viewers.",
+    "Ensure smooth transitions between frames for an engaging experience."
+  ],
+  "transforms": [
+    {
+      "property": "scale",
+      "from_val": 1.0,
+      "to_val": 1.25,
+      "delay_ms": 0,
+      "duration_ms": 300,
+      "easing": "cubic-bezier(0.4, 0, 0.6, 1)"
+    },
+    {
+      "property": "opacity",
+      "from_val": 1.0,
+      "to_val": 0.5,
+      "delay_ms": 0,
+      "duration_ms": 300,
+      "easing": "cubic-bezier(0.4, 0, 0.6, 1)"
+    },
+    {
+      "property": "blur_px",
+      "from_val": 0.0,
+      "to_val": 2.0,
+      "delay_ms": 0,
+      "duration_ms": 300,
+      "easing": "cubic-bezier(0.4, 0, 0.6, 1)"
+    }
+  ],
+  "hold_ms": 0,
+  "audio_cues": [],
+  "before_window_sec": null,
+  "after_window_sec": [
+    67.17,
+    76.17
+  ],
+  "compiler_target": "remotion_interpolate",
+  "implementation_notes": "Ensure the mask is feathered for a soft appearance."
+}

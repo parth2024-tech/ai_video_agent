@@ -1,0 +1,71 @@
+{
+  "spec_version": "tutorial-deconstructor-v1",
+  "provider": "ollama:qwen2.5vl:3b",
+  "source_url": "https://www.youtube.com/watch?v=BrgFQ7-b2C0",
+  "fps_assumed": 30.0,
+  "warnings": [],
+  "windows": {
+    "before_preview": [
+      46.74,
+      51.9
+    ],
+    "parameter_setup": [
+      13.8,
+      143.38
+    ],
+    "after_preview": [
+      143.38,
+      149.66
+    ],
+    "fps_hint": 30.0
+  },
+  "keyframes": [
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/48983451e9e8/keyframes/setup_kf_001.jpg",
+      "timestamp_sec": 21.633,
+      "tag": "setup_scene"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/48983451e9e8/keyframes/setup_kf_002.jpg",
+      "timestamp_sec": 27.383,
+      "tag": "setup_scene"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/48983451e9e8/keyframes/setup_kf_003.jpg",
+      "timestamp_sec": 27.55,
+      "tag": "setup_scene"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/48983451e9e8/keyframes/setup_uniform_01.jpg",
+      "timestamp_sec": 85.069,
+      "tag": "setup_uniform"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/48983451e9e8/keyframes/setup_uniform_02.jpg",
+      "timestamp_sec": 123.943,
+      "tag": "setup_uniform"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/48983451e9e8/keyframes/setup_uniform_03.jpg",
+      "timestamp_sec": 135.605,
+      "tag": "setup_uniform"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/48983451e9e8/keyframes/after_uniform_01.jpg",
+      "timestamp_sec": 146.834,
+      "tag": "after_uniform"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/48983451e9e8/keyframes/after_uniform_02.jpg",
+      "timestamp_sec": 148.718,
+      "tag": "after_uniform"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/48983451e9e8/keyframes/after_uniform_03.jpg",
+      "timestamp_sec": 149.283,
+      "tag": "after_uniform"
+    }
+  ],
+  "transients": [],
+  "reference_clip": "v2/skills/black_bar_opening_v1/reference_after.mp4"
+}

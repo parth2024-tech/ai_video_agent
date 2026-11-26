@@ -14,6 +14,7 @@ from v2.pipeline.repo_ingestor import RepoFacts
 from v2.pipeline.script_planner import ScriptPlan
 from v2.skills_compiler.skill_retriever import load_compiled_skills, skill_duration_ms
 from v2.skills_compiler.skill_schema import EditingSkill
+from v2.skills_compiler.style_schema import VideoStyleProfile
 
 BOILERPLATE_INTRO_RE = re.compile(
     r"(?i)(?:^\s*(?:meet|introducing|welcome\s+to|discover)\b|\bis\s+an\s+open[- ]source\b)"
@@ -176,6 +177,7 @@ def evaluate_script_plan(
     facts: RepoFacts,
     skills: Optional[dict[str, EditingSkill]] = None,
     beat_durations_ms: Optional[dict[int, int]] = None,
+    style: Optional[VideoStyleProfile] = None,
 ) -> CriticResult:
     """Validate schema, strict repo grounding, WPM word budget, anti-slop, skill restraint, and alignment."""
     violations: list[str] = []
@@ -229,7 +231,8 @@ def evaluate_script_plan(
         violations.append(
             f"Need >= 2 distinct shot_types across beats to avoid slide monotony, got {sorted(shot_types)}."
         )
-    if "laptop_3d" not in shot_types:
+    requires_laptop = style is None or "laptop_3d" in style.preferred_shot_mix
+    if requires_laptop and "laptop_3d" not in shot_types:
         violations.append("At least 1 beat must use 'laptop_3d'.")
 
     cam_modes_3d = {b.camera_mode for b in beats if b.shot_type == "laptop_3d"}

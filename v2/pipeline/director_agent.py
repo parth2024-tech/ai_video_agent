@@ -37,13 +37,16 @@ from v2.pipeline.script_planner import (
     ScreenLineSpec,
     ScreenSpec,
     ScriptPlan,
+    style_profile_to_spec,
 )
 from v2.skills_compiler.skill_retriever import (
     format_skills_for_director,
     load_compiled_skills,
 )
+from v2.skills_compiler.style_retriever import select_style_for_topic
+from v2.skills_compiler.style_schema import VideoStyleProfile
 
-DIRECTOR_SPEC_VERSION = "director-agent-v20"
+DIRECTOR_SPEC_VERSION = "director-agent-v21"
 
 DEFAULT_ACCENTS = ["#00F0FF", "#10B981", "#38BDF8", "#FB7185", "#FBBF24", "#22D3EE"]
 BANNED_PURPLE_HEX = {"#6366F1", "#7C3AED", "#8B5CF6", "#A855F7", "#9333EA", "#4F46E5"}
@@ -57,7 +60,14 @@ VALID_SCREEN_MODES = {
 }
 VALID_TONES = {"cyan", "emerald", "amber", "rose", "slate"}
 VALID_CAMERAS = {"HERO_ISOMETRIC", "SCREEN_FOCUS", "KEYBOARD_MACRO", "WIDE_DESK"}
-VALID_SHOTS = {"laptop_3d", "kinetic_hook", "flow_diagram"}
+VALID_SHOTS = {
+    "laptop_3d",
+    "kinetic_hook",
+    "flow_diagram",
+    "editorial_card",
+    "bento_metrics",
+    "split_compare",
+}
 
 
 def _extract_json_object(raw: str) -> dict[str, Any]:
@@ -280,20 +290,28 @@ def _build_storyboard_prompts(
     facts: RepoFacts,
     prior_violations: list[str],
     prior_beats: Optional[list[dict[str, Any]]] = None,
+    style: Optional[VideoStyleProfile] = None,
 ) -> tuple[str, str]:
-    sys_prompt = """Generate a crisp 6-beat developer video storyboard (JSON only).
+    shot_mix_hint = (
+        f"Beat 1 shot_type='{style.preferred_shot_mix[0]}', then rotate creatively across {list(style.preferred_shot_mix)} (never stick to one shot type)."
+        if style and style.style_id != "dark_macbook_studio_v1"
+        else 'Beat 1 shot_type="kinetic_hook"/HERO_ISOMETRIC; Beat 2 shot_type="flow_diagram"/SCREEN_FOCUS; Beat 3 KEYBOARD_MACRO, Beat 4 SCREEN_FOCUS, Beat 5 HERO_ISOMETRIC, Beat 6 WIDE_DESK (all laptop_3d).'
+    )
+    accents_hint = list(style.accent_palette) if style else DEFAULT_ACCENTS
+    sys_prompt = f"""Generate a crisp 6-beat developer video storyboard (JSON only).
 RULES:
 1) Exactly 6 beats (id 1..6). Total display_text words across ALL 6 beats MUST be 78..92:
    - Beat 1: crisp 7-10 word hook (NEVER "Meet", "Introducing", "Discover", or "open-source").
    - Beats 2..6: write 14-16 everyday words EACH using a TWO-CLAUSE sentence (e.g. "... while ... so ...")! Plain spoken English ONLY: NEVER paste '[', ']', '\\', '|', or backticks in display_text (keep flags/pipes solely in "command").
    - Beat 6: MUST be a closing CTA ("Install...", "Run...", "Try...", or "Star...").
-2) Shot mix: Beat 1 shot_type="kinetic_hook"/HERO_ISOMETRIC; Beat 2 shot_type="flow_diagram"/SCREEN_FOCUS; Beat 3 KEYBOARD_MACRO, Beat 4 SCREEN_FOCUS, Beat 5 HERO_ISOMETRIC, Beat 6 WIDE_DESK (all laptop_3d).
+2) Shot mix: {shot_mix_hint}
+   - Valid shot_type values: laptop_3d | kinetic_hook | flow_diagram | editorial_card | bento_metrics | split_compare.
 3) SEMANTIC + COMMAND GROUNDING:
    - Every command MUST come verbatim from cli_commands (or documented binary+flags) AND match what that beat's display_text talks about (e.g. if narration says "--json", command MUST have "--json").
    - Every number MUST appear verbatim in verified_numbers with units (otherwise use non-numeric labels like "Next.js CLI", "TypeScript", "Local First" — NEVER invent timings like "4.2s" or bare digits like "0", "3", "100").
-4) highlight_phrase MUST be an exact 1-3 word substring inside display_text. Never use purple hex colors.
+4) highlight_phrase MUST be an exact 1-3 word substring inside display_text. Cycle accent_color from {accents_hint}. Never use purple hex colors.
 5) SKILL RESTRAINT: Optional "skill_id" (null or a skill_id from AVAILABLE_SKILLS) on AT MOST 2-3 hero beats where trigger_condition fits and duration_ms fits beat duration; NEVER reuse the same skill_id within 2 consecutive beats.
-6) FEATURE GROUNDING: Every middle beat (2..5) MUST describe real domain features/tracks from 'features' (e.g. specific tools, guides, glossary, quiz, tracks) — NEVER generic boilerplate like "compiles TypeScript" or "runs smoothly without restarting the server"."""
+6) FEATURE GROUNDING: Every middle beat (2..5) MUST describe real domain features/tracks from 'features' — NEVER generic boilerplate like "compiles TypeScript" or "runs smoothly without restarting the server"."""
 
     skills_catalog = format_skills_for_director(load_compiled_skills())
     pri_nums = _prioritized_numbers(facts)
@@ -313,12 +331,16 @@ RULES:
         "feature_keywords": domain_kws,
         "features": [f[:95] for f in facts.key_features[:8]],
     }
+    shot_example_1 = style.preferred_shot_mix[0] if style and style.preferred_shot_mix else "kinetic_hook"
+    shot_example_2 = style.preferred_shot_mix[1] if style and len(style.preferred_shot_mix) > 1 else "flow_diagram"
+    accent_1 = style.accent_palette[0] if style and style.accent_palette else "#00F0FF"
+    accent_2 = style.accent_palette[1] if style and len(style.accent_palette) > 1 else "#10B981"
     schema = (
         '{"beats":['
-        '{"id":1,"eyebrow":"01 / HOOK","shot_type":"kinetic_hook","camera_mode":"HERO_ISOMETRIC","accent_color":"#00F0FF","skill_id":null,'
+        f'{{"id":1,"eyebrow":"01 / HOOK","shot_type":"{shot_example_1}","camera_mode":"HERO_ISOMETRIC","accent_color":"{accent_1}","skill_id":null,'
         f'"display_text":"Stop guessing how {facts.repo_name} simplifies confusing workflows daily.","highlight_phrase":"simplifies confusing",'
         f'"command":"{facts.cli_commands[0] if facts.cli_commands else facts.binary_names[0]}","metric_label":"STACK","metric_value":"{badge_1}","subtitle":"Core Hub"}},'
-        '{"id":2,"eyebrow":"02 / FLOW","shot_type":"flow_diagram","camera_mode":"SCREEN_FOCUS","accent_color":"#10B981","skill_id":null,'
+        f'{{"id":2,"eyebrow":"02 / FLOW","shot_type":"{shot_example_2}","camera_mode":"SCREEN_FOCUS","accent_color":"{accent_2}","skill_id":null,'
         f'"display_text":"{facts.repo_name} guides users through {sample_kw} step by step while keeping every lesson clear.","highlight_phrase":"{sample_kw}",'
         f'"command":"{facts.cli_commands[1] if len(facts.cli_commands) > 1 else facts.binary_names[0]}","metric_label":"ENGINE","metric_value":"{facts.primary_language}","subtitle":"Real {sample_kw}"}}'
         ']}'
@@ -335,9 +357,15 @@ RULES:
         if short_ids:
             feedback += f"\nREWRITE {', '.join(short_ids)} AS FULL 15-WORD TWO-CLAUSE SENTENCES SO TOTAL REACHES 82..92 WORDS!"
 
+    style_summary = (
+        {"style_id": style.style_id, "name": style.name, "pacing": style.pacing_profile, "preferred_shots": style.preferred_shot_mix, "accents": style.accent_palette, "preferred_skill_categories": style.preferred_skill_categories}
+        if style
+        else None
+    )
     usr_prompt = (
         f"FACTS:{json.dumps(compact_facts, separators=(',', ':'))}\n"
-        f"AVAILABLE_SKILLS:{skills_catalog}\n"
+        + (f"ACTIVE_STYLE:{json.dumps(style_summary, separators=(',', ':'))}\n" if style_summary else "")
+        + f"AVAILABLE_SKILLS:{skills_catalog}\n"
         f"SCHEMA (output 6-7 full beats totaling 78-92 words):{schema}{feedback}"
     )
     return sys_prompt, usr_prompt
@@ -412,6 +440,7 @@ def _assemble_script_plan(
     facts: RepoFacts,
     storyboard: dict[str, Any],
     screens_obj: dict[str, Any],
+    style: Optional[VideoStyleProfile] = None,
 ) -> ScriptPlan:
     raw_beats = storyboard.get("beats")
     if not isinstance(raw_beats, list) or not raw_beats:
@@ -457,13 +486,15 @@ def _assemble_script_plan(
             if prev_laptop_cam is not None and camera_mode == prev_laptop_cam:
                 camera_mode = laptop_cycle[laptop_idx % len(laptop_cycle)]
 
-        accent = str(rb.get("accent_color") or DEFAULT_ACCENTS[(idx - 1) % len(DEFAULT_ACCENTS)]).upper()
+        palette = list(style.accent_palette) if style and style.accent_palette else DEFAULT_ACCENTS
+        accent = str(rb.get("accent_color") or palette[(idx - 1) % len(palette)]).upper()
         if (
             not re.match(r"^#[0-9A-F]{6}$", accent)
             or accent in BANNED_PURPLE_HEX
+            or (style is not None and accent not in palette)
             or (idx > 1 and accent == beats[-1].accent_color.upper())
         ):
-            accent = DEFAULT_ACCENTS[(idx - 1) % len(DEFAULT_ACCENTS)]
+            accent = palette[(idx - 1) % len(palette)]
 
         scr_mode = str(scr_extra.get("mode") or rb.get("mode") or "terminal_remotes")
         if shot_type == "flow_diagram":
@@ -550,6 +581,7 @@ def _assemble_script_plan(
         topic=f"{facts.repo_name} ({facts.primary_language})",
         product_name=facts.repo_name,
         beats=beats,
+        style=style_profile_to_spec(style) if style else None,
     )
 
 
@@ -606,19 +638,26 @@ def generate_grounded_script_plan(
     cache_dir: Optional[Path] = None,
     use_cache: bool = True,
     max_retries: int = 6,
+    requested_style: str = "auto",
+    style: Optional[VideoStyleProfile] = None,
 ) -> tuple[ScriptPlan, str]:
     """Generate a critic-verified ScriptPlan from RepoFacts via Gemini, Groq, or Ollama."""
+    active_style = style or select_style_for_topic(
+        f"{facts.repo_name} {facts.primary_language} {facts.tagline} {' '.join(facts.key_features[:4])}",
+        requested_style=requested_style,
+    )
     default_cache = Path(__file__).resolve().parents[1] / ".cache"
     cache = StageCache(cache_dir or default_cache, enabled=use_cache)
     cache_key = sha256_json(
         {
             "facts_sha256": facts.facts_sha256,
+            "style_id": active_style.style_id,
             "spec": DIRECTOR_SPEC_VERSION,
         }
     )
     if cache.has_files("script", cache_key, ["script_plan.json", "meta.json"]):
         cached_plan = ScriptPlan.model_validate(cache.load_json("script", cache_key, "script_plan.json"))
-        critic = evaluate_script_plan(cached_plan, facts)
+        critic = evaluate_script_plan(cached_plan, facts, style=active_style)
         if critic.passed:
             meta = cache.load_json("script", cache_key, "meta.json")
             return cached_plan, str(meta.get("provider", "cached"))
@@ -681,7 +720,7 @@ def generate_grounded_script_plan(
                         sb_sys, sb_usr = _build_storyboard_patch_prompts(facts, last_failed_beats, violations)
                         sb_prefix = '{"patches":['
                     else:
-                        sb_sys, sb_usr = _build_storyboard_prompts(facts, violations, last_failed_beats)
+                        sb_sys, sb_usr = _build_storyboard_prompts(facts, violations, last_failed_beats, style=active_style)
                         sb_prefix = '{"beats":['
                     try:
                         sb_resp = _extract_json_object(invoke_fn(sb_sys, sb_usr, attempt, sb_prefix))
@@ -778,13 +817,13 @@ def generate_grounded_script_plan(
                     )
                 screens_obj = {"screens": [screens_by_id[k] for k in sorted(screens_by_id)]}
 
-                plan = _assemble_script_plan(facts, storyboard, screens_obj)
+                plan = _assemble_script_plan(facts, storyboard, screens_obj, style=active_style)
             except (json.JSONDecodeError, ValueError, ValidationError, httpx.HTTPError) as exc:
                 violations = [f"Screen-lines attempt {attempt} produced invalid JSON/schema ({time.time() - t0:.1f}s): {exc}"]
                 print(f"⚠️  [Director] {violations[0]}", flush=True)
                 continue
 
-            critic = evaluate_script_plan(plan, facts)
+            critic = evaluate_script_plan(plan, facts, style=active_style)
             if critic.passed:
                 print(
                     f"    -> Attempt {attempt} passed critic ({time.time() - t0:.1f}s, {critic.total_words} words, beat1={critic.beat1_words}w).",

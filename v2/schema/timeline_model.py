@@ -61,6 +61,46 @@ class Notification(BaseModel):
     body: str = Field(..., max_length=72)
 
 
+ShotTypeLiteral = Literal[
+    "laptop_3d",
+    "kinetic_hook",
+    "flow_diagram",
+    "editorial_card",
+    "bento_metrics",
+    "split_compare",
+]
+
+
+class VideoStyleSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    style_id: str = Field(..., pattern=r"^[a-z][a-z0-9_]{2,63}$")
+    name: str = Field(..., min_length=3, max_length=120)
+    surface_polarity: Literal["dark", "light", "warm_paper"] = "dark"
+    background_hex: str = Field(..., pattern=r"^#[0-9a-fA-F]{6}$")
+    surface_card_hex: str = Field(..., pattern=r"^#[0-9a-fA-F]{6}$")
+    surface_border_hex: str = Field(..., pattern=r"^#[0-9a-fA-F]{6}$")
+    text_primary_hex: str = Field(..., pattern=r"^#[0-9a-fA-F]{6}$")
+    text_muted_hex: str = Field(..., pattern=r"^#[0-9a-fA-F]{6}$")
+    backdrop_texture: Literal[
+        "none",
+        "subtle_grid",
+        "paper_grain",
+        "blueprint_grid",
+        "radial_glow",
+    ] = "radial_glow"
+    font_family_heading: Literal["sans", "serif", "mono"] = "sans"
+    caption_style: Literal[
+        "figma_box",
+        "marker_highlight",
+        "word_pop_block",
+        "minimal_underline",
+    ] = "figma_box"
+    caption_uppercase: bool = False
+    letterbox_bars: bool = False
+    default_easing: str = Field(default="cubic-bezier(0.16, 1, 0.3, 1)")
+
+
 class Beat(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -68,7 +108,7 @@ class Beat(BaseModel):
     start_ms: int = Field(..., ge=0)
     end_ms: int = Field(..., ge=1)
     eyebrow: str = Field(..., min_length=1, max_length=40)
-    shot_type: Literal["laptop_3d", "kinetic_hook", "flow_diagram"]
+    shot_type: ShotTypeLiteral
     camera_mode: Literal[
         "HERO_ISOMETRIC",
         "SCREEN_FOCUS",
@@ -124,6 +164,7 @@ class VideoTimelineV2(BaseModel):
     words: list[WordTiming]
     sfx_events: list[SfxEvent]
     skills: dict[str, EditingSkill] = Field(default_factory=dict)
+    style: Optional[VideoStyleSpec] = None
 
 
 def export_json_schema(out_path: Path) -> str:

@@ -147,6 +147,9 @@ export function clampStageMotionState(
     scale: Math.min(maxScale, Math.max(minScale, state.scale)),
     x: Math.min(maxX, Math.max(-maxX, state.x)),
     y: Math.min(maxY, Math.max(minY, state.y)),
+    opacity: Math.max(0.85, Math.min(1, state.opacity)),
+    blur_px: Math.min(4, Math.max(0, state.blur_px)),
+    crop_y: Math.min(18, Math.max(0, state.crop_y)),
   };
 }
 

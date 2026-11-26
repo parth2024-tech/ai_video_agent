@@ -7,12 +7,16 @@ import {
   useVideoConfig,
 } from "remotion";
 import type { Timeline } from "../../schema/timeline";
+import { BentoMetricsShot } from "../components/BentoMetricsShot";
+import { EditorialCardShot } from "../components/EditorialCardShot";
 import { EditorialHookShot } from "../components/EditorialHookShot";
 import { FlowDiagramShot } from "../components/FlowDiagramShot";
 import { KineticCaptions } from "../components/KineticCaptions";
 import { MacBookStage3D } from "../components/MacBookStage3D";
 import { NotificationCard } from "../components/NotificationCard";
 import { SafeZoneAuditor } from "../components/SafeZoneAuditor";
+import { SplitCompareShot } from "../components/SplitCompareShot";
+import { resolveStyleTheme } from "../components/styleTheme";
 import { SkillMotion } from "../skills/SkillMotion";
 import { parseEditingSkill, type EditingSkill } from "../skills/skillSchema";
 
@@ -94,18 +98,59 @@ export const TechReelV2: React.FC<TechReelV2Props> = ({
     }
   }, [activeRawSkill]);
 
+  const theme = React.useMemo(
+    () => resolveStyleTheme(timeline.style),
+    [timeline.style],
+  );
+
+  const backdropGridCss =
+    theme.backdropTexture === "subtle_grid" || theme.backdropTexture === "blueprint_grid"
+      ? {
+          backgroundImage: theme.isLightSurface
+            ? "linear-gradient(to right, rgba(15,23,42,0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(15,23,42,0.06) 1px, transparent 1px)"
+            : theme.backdropTexture === "blueprint_grid"
+              ? "linear-gradient(to right, rgba(56,189,248,0.12) 1px, transparent 1px), linear-gradient(to bottom, rgba(56,189,248,0.12) 1px, transparent 1px)"
+              : "linear-gradient(to right, rgba(148,163,184,0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(148,163,184,0.08) 1px, transparent 1px)",
+          backgroundSize: "40px 40px",
+        }
+      : theme.backdropTexture === "paper_grain"
+        ? {
+            backgroundImage:
+              "radial-gradient(rgba(15,23,42,0.07) 1px, transparent 1px), radial-gradient(rgba(15,23,42,0.04) 1px, transparent 1px)",
+            backgroundSize: "24px 24px",
+            backgroundPosition: "0 0, 12px 12px",
+          }
+        : undefined;
+
   return (
     <AbsoluteFill
       data-composition-root="true"
-      className="bg-[#090B10] text-slate-50"
+      data-style-id={theme.styleId}
+      style={{
+        backgroundColor: theme.backgroundHex,
+        color: theme.textPrimaryHex,
+      }}
     >
-      {/* Ambient studio radial backdrop */}
-      <div
-        className="pointer-events-none absolute inset-0"
-        style={{
-          background: `radial-gradient(circle at 50% 48%, ${activeBeat.accent_color}1A 0%, rgba(9, 11, 16, 0) 64%)`,
-        }}
-      />
+      {/* Style-adaptive backdrop glow / editorial grid / paper texture */}
+      {theme.backdropTexture === "radial_glow" && (
+        <div
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background: `radial-gradient(circle at 50% 48%, ${activeBeat.accent_color}1A 0%, rgba(9, 11, 16, 0) 64%)`,
+          }}
+        />
+      )}
+      {backdropGridCss && (
+        <div className="pointer-events-none absolute inset-0" style={backdropGridCss} />
+      )}
+
+      {/* Optional cinematic 21:9 letterbox framing for filmic styles */}
+      {theme.letterboxBars && (
+        <>
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-20 h-[72px] bg-black/95" />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-[72px] bg-black/95" />
+        </>
+      )}
 
       {/* Full-canvas GPU 3D PBR Laptop Stage when shot_type === "laptop_3d" */}
       {activeBeat.shot_type === "laptop_3d" && (
@@ -139,16 +184,17 @@ export const TechReelV2: React.FC<TechReelV2Props> = ({
           outline: showSafeZoneDebug ? "2px dashed #22C55E" : "none",
         }}
       >
-        {/* Top Kinetic Captions + Figma Vector Box */}
+        {/* Top Kinetic Captions + Style-Adaptive Highlight */}
         <div data-sibling-item="true" className="pt-2">
           <KineticCaptions
             beat={activeBeat}
             words={timeline.words}
             showDebugCamera={showSafeZoneDebug}
+            theme={theme}
           />
         </div>
 
-        {/* Middle Non-Laptop Shot Primitives (tightened vertical center + 150ms cross-shot bridge) */}
+        {/* Middle Stage Primitives */}
         {activeBeat.shot_type === "kinetic_hook" && (
           <div
             data-sibling-item="true"
@@ -156,7 +202,11 @@ export const TechReelV2: React.FC<TechReelV2Props> = ({
             style={{ opacity: stageOpacity, transform: `scale(${stageScale})` }}
           >
             <MaybeSkillMotion skill={activeSkill} triggerFrame={beatStartFrame}>
-              <EditorialHookShot beat={activeBeat} beatElapsedSec={beatElapsedSec} />
+              <EditorialHookShot
+                beat={activeBeat}
+                beatElapsedSec={beatElapsedSec}
+                theme={theme}
+              />
             </MaybeSkillMotion>
           </div>
         )}
@@ -167,14 +217,63 @@ export const TechReelV2: React.FC<TechReelV2Props> = ({
             style={{ opacity: stageOpacity, transform: `scale(${stageScale})` }}
           >
             <MaybeSkillMotion skill={activeSkill} triggerFrame={beatStartFrame}>
-              <FlowDiagramShot beat={activeBeat} beatElapsedSec={beatElapsedSec} />
+              <FlowDiagramShot
+                beat={activeBeat}
+                beatElapsedSec={beatElapsedSec}
+                theme={theme}
+              />
+            </MaybeSkillMotion>
+          </div>
+        )}
+        {activeBeat.shot_type === "editorial_card" && (
+          <div
+            data-sibling-item="true"
+            className="flex flex-1 items-center py-2"
+            style={{ opacity: stageOpacity, transform: `scale(${stageScale})` }}
+          >
+            <MaybeSkillMotion skill={activeSkill} triggerFrame={beatStartFrame}>
+              <EditorialCardShot
+                beat={activeBeat}
+                beatElapsedSec={beatElapsedSec}
+                theme={theme}
+              />
+            </MaybeSkillMotion>
+          </div>
+        )}
+        {activeBeat.shot_type === "bento_metrics" && (
+          <div
+            data-sibling-item="true"
+            className="flex flex-1 items-center py-2"
+            style={{ opacity: stageOpacity, transform: `scale(${stageScale})` }}
+          >
+            <MaybeSkillMotion skill={activeSkill} triggerFrame={beatStartFrame}>
+              <BentoMetricsShot
+                beat={activeBeat}
+                beatElapsedSec={beatElapsedSec}
+                theme={theme}
+              />
+            </MaybeSkillMotion>
+          </div>
+        )}
+        {activeBeat.shot_type === "split_compare" && (
+          <div
+            data-sibling-item="true"
+            className="flex flex-1 items-center py-2"
+            style={{ opacity: stageOpacity, transform: `scale(${stageScale})` }}
+          >
+            <MaybeSkillMotion skill={activeSkill} triggerFrame={beatStartFrame}>
+              <SplitCompareShot
+                beat={activeBeat}
+                beatElapsedSec={beatElapsedSec}
+                theme={theme}
+              />
             </MaybeSkillMotion>
           </div>
         )}
 
         {/* Bottom Telemetry / Notification Pill (kept strictly above y=1480 even at spring overshoot) */}
         <div data-sibling-item="true" className="pb-5">
-          <NotificationCard beat={activeBeat} />
+          <NotificationCard beat={activeBeat} theme={theme} />
         </div>
       </div>
 

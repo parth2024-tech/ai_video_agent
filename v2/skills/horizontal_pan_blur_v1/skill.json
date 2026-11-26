@@ -1,0 +1,44 @@
+{
+  "schema_version": "editing-skill-v1",
+  "skill_id": "horizontal_pan_blur_v1",
+  "name": "Horizontal Pan Blur Transition in Premiere Pro",
+  "category": "motion_graphics",
+  "source_url": "https://www.youtube.com/watch?v=fROu2rtCRB4",
+  "source_nle": "premiere",
+  "narrative_intent": [
+    "Create a horizontal pan blur transition using Gaussian Blur and Offset effects in Premiere Pro.",
+    "Use the 'spring' easing for smooth transitions."
+  ],
+  "trigger_condition": "Drag an adjustment layer above two clips on the timeline.",
+  "anti_patterns": [
+    "Avoid overusing this technique as it can be visually distracting if not used thoughtfully.",
+    "Ensure that the transition is well-integrated into the overall editing flow."
+  ],
+  "transforms": [
+    {
+      "property": "scale",
+      "from_val": 1.0,
+      "to_val": 0.85,
+      "delay_ms": 0,
+      "duration_ms": 2976,
+      "easing": "cubic-bezier(0.42, 0, 0.58, 1)"
+    },
+    {
+      "property": "x",
+      "from_val": -960.0,
+      "to_val": 0.0,
+      "delay_ms": 0,
+      "duration_ms": 3720,
+      "easing": "spring"
+    }
+  ],
+  "hold_ms": 0,
+  "audio_cues": [],
+  "before_window_sec": null,
+  "after_window_sec": [
+    49.14,
+    55.33
+  ],
+  "compiler_target": "remotion_spring",
+  "implementation_notes": "Ensure that the Gaussian Blur effect is set to 'horizontal' and adjust the blur dimensions accordingly."
+}

@@ -1,0 +1,47 @@
+{
+  "schema_version": "video-style-v1",
+  "style_id": "create_alex_hormozi_captions_v1",
+  "name": "Alex Hormozi Captions Tutorial",
+  "source_url": "https://www.youtube.com/watch?v=GqtDmsLA5tc",
+  "source_creator": "Hormozi",
+  "best_for": [
+    "tutorial",
+    "edu"
+  ],
+  "anti_patterns": [
+    "generic_purple_ai-slop_gradients"
+  ],
+  "surface_polarity": "dark",
+  "background_hex": "#111318",
+  "surface_card_hex": "#181C24",
+  "surface_border_hex": "#272D3A",
+  "text_primary_hex": "#F8FAFC",
+  "text_muted_hex": "#94A3B8",
+  "accent_palette": [
+    "#705030",
+    "#907050",
+    "#907030"
+  ],
+  "backdrop_texture": "none",
+  "font_family_heading": "mono",
+  "caption_style": "figma_box",
+  "caption_uppercase": false,
+  "preferred_shot_mix": [
+    "split_compare",
+    "laptop_3d",
+    "flow_diagram",
+    "bento_metrics"
+  ],
+  "pacing_profile": "fast_kinetic",
+  "preferred_skill_categories": [
+    "motion_graphics",
+    "color_grade"
+  ],
+  "default_easing": "linear",
+  "letterbox_bars": false,
+  "after_window_sec": [
+    136.02,
+    140.52
+  ],
+  "implementation_notes": "Use the 'figma_box' caption style for a clean and technical look."
+}

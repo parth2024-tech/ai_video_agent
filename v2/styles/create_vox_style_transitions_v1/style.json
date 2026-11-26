@@ -1,0 +1,49 @@
+{
+  "schema_version": "video-style-v1",
+  "style_id": "create_vox_style_transitions_v1",
+  "name": "Vox Style Transitions Tutorial",
+  "source_url": "https://www.youtube.com/watch?v=ZaFQyP3H9tk",
+  "source_creator": "Vox / editorial highlighter swipe",
+  "best_for": [
+    "explainer",
+    "saas",
+    "metrics"
+  ],
+  "anti_patterns": [
+    "Avoid using overly complex or dynamic transitions that may distract from the instructional content.",
+    "Ensure consistent pacing and visual consistency throughout the tutorial to maintain viewer engagement."
+  ],
+  "surface_polarity": "warm_paper",
+  "background_hex": "#F5EFE4",
+  "surface_card_hex": "#FFFDF8",
+  "surface_border_hex": "#D6CCBC",
+  "text_primary_hex": "#18181B",
+  "text_muted_hex": "#52525B",
+  "accent_palette": [
+    "#101050",
+    "#101070",
+    "#101090"
+  ],
+  "backdrop_texture": "none",
+  "font_family_heading": "serif",
+  "caption_style": "marker_highlight",
+  "caption_uppercase": false,
+  "preferred_shot_mix": [
+    "laptop_3d",
+    "kinetic_hook",
+    "split_compare",
+    "flow_diagram"
+  ],
+  "pacing_profile": "fast_kinetic",
+  "preferred_skill_categories": [
+    "transition",
+    "motion_graphics"
+  ],
+  "default_easing": "linear",
+  "letterbox_bars": false,
+  "after_window_sec": [
+    295.42,
+    303.42
+  ],
+  "implementation_notes": "Ensure consistent pacing and visual consistency throughout the tutorial to maintain viewer engagement."
+}

@@ -52,8 +52,21 @@ OUTPUT:
 Return ONLY one flat JSON object matching EditingSkill (never wrap in {"enums":...} or markdown fences). narrative_intent and anti_patterns MUST be arrays of plain strings."""
 
 
-def _encode_image_b64(path: Path) -> str:
-    return base64.b64encode(path.read_bytes()).decode("ascii")
+def _encode_image_b64(path: Path, max_dim: Optional[int] = None) -> str:
+    if max_dim is None:
+        return base64.b64encode(path.read_bytes()).decode("ascii")
+    try:
+        import io
+        from PIL import Image
+
+        with Image.open(path) as img:
+            img_rgb = img.convert("RGB")
+            img_rgb.thumbnail((max_dim, max_dim))
+            buf = io.BytesIO()
+            img_rgb.save(buf, format="JPEG", quality=85)
+            return base64.b64encode(buf.getvalue()).decode("ascii")
+    except Exception:
+        return base64.b64encode(path.read_bytes()).decode("ascii")
 
 
 def _pick_ollama_vlm_model(base_url: str) -> str:
@@ -174,20 +187,21 @@ def _ollama_vlm_chat(
             chosen = [setup_imgs[-1], after_imgs[-1]]
         else:
             chosen = [image_paths[0], image_paths[-1]]
-    encoded = [_encode_image_b64(p) for p in chosen]
+    encoded = [_encode_image_b64(p, max_dim=768) for p in chosen]
     payload = {
         "model": model,
         "stream": False,
         "keep_alive": 0,
         "format": EditingSkill.model_json_schema(),
-        "options": {"temperature": 0.1, "num_ctx": 8192, "num_predict": 1000},
+        "options": {"temperature": 0.1, "num_ctx": 4096, "num_predict": 1600},
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt, "images": encoded},
         ],
     }
     resp = httpx.post(f"{base_url}/api/chat", json=payload, timeout=420.0)
-    resp.raise_for_status()
+    if resp.status_code >= 400:
+        raise RuntimeError(f"Ollama VLM HTTP {resp.status_code}: {resp.text[:300]}")
     msg = resp.json().get("message", {})
     return str(msg.get("content") or msg.get("thinking") or "")
 
@@ -217,8 +231,8 @@ def _build_compiler_user_prompt(
 ) -> str:
     kept_segs = (
         filtered_transcript
-        if len(filtered_transcript) <= 55
-        else filtered_transcript[:18] + filtered_transcript[-37:]
+        if len(filtered_transcript) <= 28
+        else filtered_transcript[:10] + filtered_transcript[-18:]
     )
     payload = {
         "source_url": source_url,
@@ -245,7 +259,7 @@ def _build_compiler_user_prompt(
         "- transforms[].easing MUST ONLY be 'linear', 'spring', or 'cubic-bezier(x1, y1, x2, y2)' (NEVER 'remotion_spring' or 'remotion_interpolate').\n"
         "- compiler_target MUST be 'remotion_spring' if any transform uses easing='spring', or 'remotion_interpolate' for 'linear' / 'cubic-bezier(...)'.\n"
         "- If audio_transients is empty and no sound effect is spoken, set audio_cues to [].\n"
-        "- anti_patterns and narrative_intent MUST be arrays of concrete strings describing this technique."
+        "- anti_patterns, narrative_intent items, and implementation_notes MUST be concise (1 crisp sentence each; never exceed 25 words per string)."
     )
     if expected_nle:
         instructions += f"\n- source_nle MUST be '{expected_nle}'."
@@ -287,6 +301,16 @@ def _normalize_compiled_dict(
         normalized["audio_cues"] = [
             c for c in raw_cues if not (isinstance(c, dict) and c.get("sfx_type") == "none")
         ]
+
+    raw_transforms = normalized.get("transforms")
+    if isinstance(raw_transforms, list) and raw_transforms:
+        has_spring = any(
+            isinstance(t, dict) and str(t.get("easing") or "").strip().lower() == "spring"
+            for t in raw_transforms
+        )
+        ct = str(normalized.get("compiler_target") or "").strip()
+        if ct in ("", "remotion_spring", "remotion_interpolate"):
+            normalized["compiler_target"] = "remotion_spring" if has_spring else "remotion_interpolate"
 
     for list_field in ("narrative_intent", "anti_patterns"):
         raw_list = normalized.get(list_field)

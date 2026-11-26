@@ -1,16 +1,22 @@
 import React from "react";
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import type { Beat } from "../../schema/timeline";
+import { contrastInkOn, resolveStyleTheme, type ResolvedStyleTheme } from "./styleTheme";
 
 type NotificationCardProps = {
   beat: Beat;
+  theme?: ResolvedStyleTheme;
 };
 
 /**
- * Clean vector-icon macOS notification / telemetry card inside the lower Instagram safe zone.
- * Uses min-w-0 flex-1 + shrink-0 + explicit gap-4 so right-hand metric badges never collide with subtitle text.
+ * Clean vector-icon notification / telemetry card inside the lower Instagram safe zone.
+ * Automatically harmonizes with the active VideoStyleSpec palette while preserving WCAG contrast.
  */
-export const NotificationCard: React.FC<NotificationCardProps> = ({ beat }) => {
+export const NotificationCard: React.FC<NotificationCardProps> = ({
+  beat,
+  theme: propTheme,
+}) => {
+  const theme = propTheme ?? resolveStyleTheme(null);
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
@@ -32,6 +38,8 @@ export const NotificationCard: React.FC<NotificationCardProps> = ({ beat }) => {
     beat.screen.subtitle ??
     `${beat.screen.metric_value ?? "Active"} · Verified`;
 
+  const badgeText = contrastInkOn(beat.accent_color);
+
   return (
     <div
       data-safe-zone-check="true"
@@ -41,8 +49,8 @@ export const NotificationCard: React.FC<NotificationCardProps> = ({ beat }) => {
       style={{
         opacity,
         transform: `translateY(${translateY}px)`,
-        borderColor: `${beat.accent_color}55`,
-        backgroundColor: "rgba(15, 23, 42, 0.90)",
+        borderColor: theme.isLightSurface ? theme.surfaceBorderHex : `${beat.accent_color}55`,
+        backgroundColor: theme.isLightSurface ? theme.surfaceCardHex : "rgba(15, 23, 42, 0.90)",
       }}
     >
       {/* Crisp vector check/terminal SVG icon (never emoji) */}
@@ -50,7 +58,7 @@ export const NotificationCard: React.FC<NotificationCardProps> = ({ beat }) => {
         data-sibling-item="true"
         className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md"
         style={{
-          backgroundColor: `${beat.accent_color}20`,
+          backgroundColor: `${beat.accent_color}22`,
           border: `1px solid ${beat.accent_color}66`,
         }}
       >
@@ -59,7 +67,7 @@ export const NotificationCard: React.FC<NotificationCardProps> = ({ beat }) => {
           height="22"
           viewBox="0 0 24 24"
           fill="none"
-          stroke={beat.accent_color}
+          stroke={theme.isLightSurface ? theme.textPrimaryHex : beat.accent_color}
           strokeWidth="2.2"
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -73,13 +81,15 @@ export const NotificationCard: React.FC<NotificationCardProps> = ({ beat }) => {
       <div data-sibling-item="true" className="min-w-0 flex-1">
         <div
           data-overflow-check="true"
-          className="truncate text-[20px] font-bold text-slate-100"
+          className="truncate text-[20px] font-bold"
+          style={{ color: theme.textPrimaryHex }}
         >
           {title}
         </div>
         <div
           data-overflow-check="true"
-          className="truncate font-mono text-[16px] text-slate-300"
+          className="truncate font-mono text-[16px]"
+          style={{ color: theme.textMutedHex }}
         >
           {body}
         </div>
@@ -90,9 +100,9 @@ export const NotificationCard: React.FC<NotificationCardProps> = ({ beat }) => {
           data-sibling-item="true"
           className="shrink-0 rounded-md px-3.5 py-1.5 font-mono text-[19px] font-bold"
           style={{
-            color: beat.accent_color,
-            backgroundColor: `${beat.accent_color}1A`,
-            border: `1px solid ${beat.accent_color}44`,
+            color: theme.isLightSurface ? badgeText : beat.accent_color,
+            backgroundColor: theme.isLightSurface ? beat.accent_color : `${beat.accent_color}1A`,
+            border: `1px solid ${beat.accent_color}55`,
           }}
         >
           {beat.screen.metric_value}

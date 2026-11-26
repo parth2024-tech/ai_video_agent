@@ -1,28 +1,29 @@
 import React from "react";
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import type { Beat } from "../../schema/timeline";
+import {
+  contrastInkOn,
+  resolveStyleTheme,
+  toneColorForSurface,
+  type ResolvedStyleTheme,
+} from "./styleTheme";
 
 type EditorialHookShotProps = {
   beat: Beat;
   beatElapsedSec: number;
-};
-
-const TONE_HEX: Record<string, string> = {
-  cyan: "#38BDF8",
-  emerald: "#34D399",
-  amber: "#FBBF24",
-  rose: "#FB7185",
-  slate: "#94A3B8",
+  theme?: ResolvedStyleTheme;
 };
 
 /**
- * Non-laptop Shot Primitive 1: Full-screen kinetic editorial CLI hook.
- * Breaks "6 laptop slides" monotony by opening Beat 1 with bold Swiss-grid terminal telemetry.
+ * Non-laptop Shot Primitive 1: Full-screen kinetic editorial hook.
+ * Harmonizes with the active VideoStyleSpec palette (dark studio, warm paper, or clean light).
  */
 export const EditorialHookShot: React.FC<EditorialHookShotProps> = ({
   beat,
   beatElapsedSec,
+  theme: propTheme,
 }) => {
+  const theme = propTheme ?? resolveStyleTheme(null);
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const beatStartFrame = Math.round((beat.start_ms / 1000) * fps);
@@ -54,9 +55,11 @@ export const EditorialHookShot: React.FC<EditorialHookShotProps> = ({
       style={{
         opacity,
         transform: `scale(${scale})`,
-        borderColor: `${beat.accent_color}44`,
-        backgroundColor: "rgba(11, 16, 26, 0.94)",
-        boxShadow: `0 24px 80px -20px ${beat.accent_color}30`,
+        borderColor: theme.isLightSurface ? theme.surfaceBorderHex : `${beat.accent_color}44`,
+        backgroundColor: theme.isLightSurface ? theme.surfaceCardHex : "rgba(11, 16, 26, 0.94)",
+        boxShadow: theme.isLightSurface
+          ? "0 18px 48px -18px rgba(15, 23, 42, 0.16)"
+          : `0 24px 80px -20px ${beat.accent_color}30`,
       }}
     >
       {/* Subtle geometric studio grid */}
@@ -70,12 +73,18 @@ export const EditorialHookShot: React.FC<EditorialHookShotProps> = ({
       />
 
       {/* Top Terminal Chrome + Big Metric */}
-      <div className="relative z-10 mb-5 flex items-center justify-between gap-4 border-b border-slate-800 pb-4">
+      <div
+        className="relative z-10 mb-5 flex items-center justify-between gap-4 border-b pb-4"
+        style={{ borderColor: theme.surfaceBorderHex }}
+      >
         <div className="flex items-center gap-2.5">
           <span className="h-3 w-3 rounded-full bg-[#FF5F56]" />
           <span className="h-3 w-3 rounded-full bg-[#FFBD2E]" />
           <span className="h-3 w-3 rounded-full bg-[#27C93F]" />
-          <span className="ml-2 font-mono text-[18px] font-semibold text-slate-300">
+          <span
+            className="ml-2 font-mono text-[18px] font-semibold"
+            style={{ color: theme.textMutedHex }}
+          >
             {beat.screen.window_title}
           </span>
         </div>
@@ -83,8 +92,8 @@ export const EditorialHookShot: React.FC<EditorialHookShotProps> = ({
           <div
             className="rounded-md px-3 py-1 font-mono text-[18px] font-bold"
             style={{
-              color: beat.accent_color,
-              backgroundColor: `${beat.accent_color}1A`,
+              color: theme.isLightSurface ? contrastInkOn(beat.accent_color) : beat.accent_color,
+              backgroundColor: theme.isLightSurface ? beat.accent_color : `${beat.accent_color}1A`,
               border: `1px solid ${beat.accent_color}55`,
             }}
           >
@@ -97,8 +106,16 @@ export const EditorialHookShot: React.FC<EditorialHookShotProps> = ({
       <div
         className="relative z-10 mb-5 flex items-center justify-between rounded-xl border px-5 py-4 font-mono text-[24px] font-bold"
         style={{
-          borderColor: enterFlash ? beat.accent_color : "rgba(56,189,248,0.28)",
-          backgroundColor: enterFlash ? `${beat.accent_color}1F` : "#070B12",
+          borderColor: enterFlash
+            ? beat.accent_color
+            : theme.isLightSurface
+              ? theme.surfaceBorderHex
+              : "rgba(56,189,248,0.28)",
+          backgroundColor: enterFlash
+            ? `${beat.accent_color}1F`
+            : theme.isLightSurface
+              ? "#0F172A"
+              : "#070B12",
         }}
       >
         <div className="min-w-0 flex-1 truncate">
@@ -125,7 +142,7 @@ export const EditorialHookShot: React.FC<EditorialHookShotProps> = ({
           const localAlpha = executed
             ? Math.min(1, Math.max(0, (execElapsed - rowStart) / 0.16))
             : 0.08;
-          const color = TONE_HEX[line.tone] ?? "#94A3B8";
+          const color = toneColorForSurface(line.tone, theme.isLightSurface);
           return (
             <div
               key={line.label}
@@ -133,14 +150,19 @@ export const EditorialHookShot: React.FC<EditorialHookShotProps> = ({
               style={{
                 opacity: localAlpha,
                 transform: `translateY(${(1 - localAlpha) * 10}px)`,
-                borderColor: executed ? `${color}44` : "rgba(51,65,85,0.4)",
-                backgroundColor: "rgba(15, 23, 42, 0.88)",
+                borderColor: executed ? `${color}44` : theme.surfaceBorderHex,
+                backgroundColor: theme.isLightSurface
+                  ? "rgba(15, 23, 42, 0.04)"
+                  : "rgba(15, 23, 42, 0.88)",
               }}
             >
               <div className="font-mono text-[19px] font-extrabold" style={{ color }}>
                 {line.label}
               </div>
-              <div className="mt-1 truncate text-[17px] font-medium text-slate-300">
+              <div
+                className="mt-1 truncate text-[17px] font-medium"
+                style={{ color: theme.isLightSurface ? theme.textPrimaryHex : "#CBD5E1" }}
+              >
                 {line.detail}
               </div>
             </div>

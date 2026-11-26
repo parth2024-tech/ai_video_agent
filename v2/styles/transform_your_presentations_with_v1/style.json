@@ -1,0 +1,49 @@
+{
+  "schema_version": "video-style-v1",
+  "style_id": "transform_your_presentations_with_v1",
+  "name": "Transform Your Presentations with Keynote",
+  "source_url": "https://www.youtube.com/watch?v=MT9bj7xy2Wg",
+  "source_creator": "Vox / editorial highlighter swipe",
+  "best_for": [
+    "explainer",
+    "saas",
+    "metrics"
+  ],
+  "anti_patterns": [
+    "Avoid using overly complex animations that distract from the message.",
+    "Ensure text contrast is WCAG AA compliant for readability."
+  ],
+  "surface_polarity": "light",
+  "background_hex": "#F8FAFC",
+  "surface_card_hex": "#FFFFFF",
+  "surface_border_hex": "#CBD5E1",
+  "text_primary_hex": "#0F172A",
+  "text_muted_hex": "#475569",
+  "accent_palette": [
+    "#705030",
+    "#503030",
+    "#703030"
+  ],
+  "backdrop_texture": "none",
+  "font_family_heading": "sans",
+  "caption_style": "figma_box",
+  "caption_uppercase": false,
+  "preferred_shot_mix": [
+    "laptop_3d",
+    "split_compare",
+    "flow_diagram",
+    "editorial_card"
+  ],
+  "pacing_profile": "fast_kinetic",
+  "preferred_skill_categories": [
+    "motion_graphics",
+    "color_grade"
+  ],
+  "default_easing": "cubic-bezier(0.16, 1, 0.3, 1)",
+  "letterbox_bars": false,
+  "after_window_sec": [
+    472.73,
+    475.43
+  ],
+  "implementation_notes": "Ensure consistent use of the accent palette for visual coherence."
+}

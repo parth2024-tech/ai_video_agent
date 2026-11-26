@@ -65,7 +65,10 @@
           "enum": [
             "laptop_3d",
             "kinetic_hook",
-            "flow_diagram"
+            "flow_diagram",
+            "editorial_card",
+            "bento_metrics",
+            "split_compare"
           ],
           "title": "Shot Type",
           "type": "string"
@@ -578,6 +581,116 @@
       "title": "SfxEvent",
       "type": "object"
     },
+    "VideoStyleSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "style_id": {
+          "pattern": "^[a-z][a-z0-9_]{2,63}$",
+          "title": "Style Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 120,
+          "minLength": 3,
+          "title": "Name",
+          "type": "string"
+        },
+        "surface_polarity": {
+          "default": "dark",
+          "enum": [
+            "dark",
+            "light",
+            "warm_paper"
+          ],
+          "title": "Surface Polarity",
+          "type": "string"
+        },
+        "background_hex": {
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "title": "Background Hex",
+          "type": "string"
+        },
+        "surface_card_hex": {
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "title": "Surface Card Hex",
+          "type": "string"
+        },
+        "surface_border_hex": {
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "title": "Surface Border Hex",
+          "type": "string"
+        },
+        "text_primary_hex": {
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "title": "Text Primary Hex",
+          "type": "string"
+        },
+        "text_muted_hex": {
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "title": "Text Muted Hex",
+          "type": "string"
+        },
+        "backdrop_texture": {
+          "default": "radial_glow",
+          "enum": [
+            "none",
+            "subtle_grid",
+            "paper_grain",
+            "blueprint_grid",
+            "radial_glow"
+          ],
+          "title": "Backdrop Texture",
+          "type": "string"
+        },
+        "font_family_heading": {
+          "default": "sans",
+          "enum": [
+            "sans",
+            "serif",
+            "mono"
+          ],
+          "title": "Font Family Heading",
+          "type": "string"
+        },
+        "caption_style": {
+          "default": "figma_box",
+          "enum": [
+            "figma_box",
+            "marker_highlight",
+            "word_pop_block",
+            "minimal_underline"
+          ],
+          "title": "Caption Style",
+          "type": "string"
+        },
+        "caption_uppercase": {
+          "default": false,
+          "title": "Caption Uppercase",
+          "type": "boolean"
+        },
+        "letterbox_bars": {
+          "default": false,
+          "title": "Letterbox Bars",
+          "type": "boolean"
+        },
+        "default_easing": {
+          "default": "cubic-bezier(0.16, 1, 0.3, 1)",
+          "title": "Default Easing",
+          "type": "string"
+        }
+      },
+      "required": [
+        "style_id",
+        "name",
+        "background_hex",
+        "surface_card_hex",
+        "surface_border_hex",
+        "text_primary_hex",
+        "text_muted_hex"
+      ],
+      "title": "VideoStyleSpec",
+      "type": "object"
+    },
     "WordTiming": {
       "additionalProperties": false,
       "properties": {
@@ -684,6 +797,17 @@
       },
       "title": "Skills",
       "type": "object"
+    },
+    "style": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/VideoStyleSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     }
   },
   "required": [

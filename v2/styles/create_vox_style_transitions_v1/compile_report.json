@@ -1,0 +1,74 @@
+{
+  "spec_version": "tutorial-deconstructor-v1",
+  "mode": "style",
+  "provider": "ollama:qwen2.5vl:3b",
+  "source_url": "https://www.youtube.com/watch?v=ZaFQyP3H9tk",
+  "fps_assumed": 30.0,
+  "warnings": [
+    "Attempt 1 validation error: 1 validation error for VideoStyleProfile\ndefault_easing\n  Value error, Invalid default_easing 'cubic-bezier(x1, y1, x2, y2)'. Expected 'linear', 'spring', or 'cubic-bezier(x1,y1,x2,y2)'. [type=value_error, input_value='cubic-bezier(x1, y1, x2, y2)', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.14/v/value_error"
+  ],
+  "windows": {
+    "before_preview": [
+      270.5,
+      274.4
+    ],
+    "parameter_setup": [
+      16.98,
+      233.12
+    ],
+    "after_preview": [
+      295.42,
+      303.42
+    ],
+    "fps_hint": 30.0
+  },
+  "keyframes": [
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/bf4e0b084b08/keyframes/setup_kf_001.jpg",
+      "timestamp_sec": 19.019,
+      "tag": "setup_scene"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/bf4e0b084b08/keyframes/setup_kf_002.jpg",
+      "timestamp_sec": 19.061,
+      "tag": "setup_scene"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/bf4e0b084b08/keyframes/setup_kf_003.jpg",
+      "timestamp_sec": 19.102,
+      "tag": "setup_scene"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/bf4e0b084b08/keyframes/setup_uniform_01.jpg",
+      "timestamp_sec": 135.857,
+      "tag": "setup_uniform"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/bf4e0b084b08/keyframes/setup_uniform_02.jpg",
+      "timestamp_sec": 200.699,
+      "tag": "setup_uniform"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/bf4e0b084b08/keyframes/setup_uniform_03.jpg",
+      "timestamp_sec": 220.152,
+      "tag": "setup_uniform"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/bf4e0b084b08/keyframes/after_uniform_01.jpg",
+      "timestamp_sec": 299.82,
+      "tag": "after_uniform"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/bf4e0b084b08/keyframes/after_uniform_02.jpg",
+      "timestamp_sec": 302.22,
+      "tag": "after_uniform"
+    },
+    {
+      "path": "/home/thor/Desktop/ai_video_agent/v2/out/deconstructor_work/bf4e0b084b08/keyframes/after_uniform_03.jpg",
+      "timestamp_sec": 302.94,
+      "tag": "after_uniform"
+    }
+  ],
+  "transients": [],
+  "reference_clip": "v2/styles/create_vox_style_transitions_v1/reference_after.mp4"
+}

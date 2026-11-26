@@ -1,0 +1,212 @@
+{
+  "properties": {
+    "schema_version": {
+      "default": "video-style-v1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "style_id": {
+      "description": "snake_case identifier, e.g., vox_editorial_paper_v1",
+      "title": "Style Id",
+      "type": "string"
+    },
+    "name": {
+      "maxLength": 120,
+      "minLength": 3,
+      "title": "Name",
+      "type": "string"
+    },
+    "source_url": {
+      "minLength": 3,
+      "title": "Source Url",
+      "type": "string"
+    },
+    "source_creator": {
+      "maxLength": 100,
+      "minLength": 2,
+      "title": "Source Creator",
+      "type": "string"
+    },
+    "best_for": {
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Best For",
+      "type": "array"
+    },
+    "anti_patterns": {
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Anti Patterns",
+      "type": "array"
+    },
+    "surface_polarity": {
+      "enum": [
+        "dark",
+        "light",
+        "warm_paper"
+      ],
+      "title": "Surface Polarity",
+      "type": "string"
+    },
+    "background_hex": {
+      "title": "Background Hex",
+      "type": "string"
+    },
+    "surface_card_hex": {
+      "title": "Surface Card Hex",
+      "type": "string"
+    },
+    "surface_border_hex": {
+      "title": "Surface Border Hex",
+      "type": "string"
+    },
+    "text_primary_hex": {
+      "title": "Text Primary Hex",
+      "type": "string"
+    },
+    "text_muted_hex": {
+      "title": "Text Muted Hex",
+      "type": "string"
+    },
+    "accent_palette": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 6,
+      "minItems": 2,
+      "title": "Accent Palette",
+      "type": "array"
+    },
+    "backdrop_texture": {
+      "enum": [
+        "none",
+        "subtle_grid",
+        "paper_grain",
+        "blueprint_grid",
+        "radial_glow"
+      ],
+      "title": "Backdrop Texture",
+      "type": "string"
+    },
+    "font_family_heading": {
+      "enum": [
+        "sans",
+        "serif",
+        "mono"
+      ],
+      "title": "Font Family Heading",
+      "type": "string"
+    },
+    "caption_style": {
+      "enum": [
+        "figma_box",
+        "marker_highlight",
+        "word_pop_block",
+        "minimal_underline"
+      ],
+      "title": "Caption Style",
+      "type": "string"
+    },
+    "caption_uppercase": {
+      "default": false,
+      "title": "Caption Uppercase",
+      "type": "boolean"
+    },
+    "preferred_shot_mix": {
+      "items": {
+        "enum": [
+          "laptop_3d",
+          "kinetic_hook",
+          "flow_diagram",
+          "editorial_card",
+          "bento_metrics",
+          "split_compare"
+        ],
+        "type": "string"
+      },
+      "maxItems": 6,
+      "minItems": 2,
+      "title": "Preferred Shot Mix",
+      "type": "array"
+    },
+    "pacing_profile": {
+      "enum": [
+        "measured_editorial",
+        "snappy_modern",
+        "fast_kinetic",
+        "silky_minimal"
+      ],
+      "title": "Pacing Profile",
+      "type": "string"
+    },
+    "preferred_skill_categories": {
+      "items": {
+        "enum": [
+          "transition",
+          "motion_graphics",
+          "kinetic_typography",
+          "camera_move",
+          "pacing_cut",
+          "color_grade"
+        ],
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Preferred Skill Categories",
+      "type": "array"
+    },
+    "default_easing": {
+      "default": "cubic-bezier(0.16, 1, 0.3, 1)",
+      "title": "Default Easing",
+      "type": "string"
+    },
+    "letterbox_bars": {
+      "default": false,
+      "title": "Letterbox Bars",
+      "type": "boolean"
+    },
+    "after_window_sec": {
+      "description": "[start, end] reference window",
+      "items": {
+        "type": "number"
+      },
+      "title": "After Window Sec",
+      "type": "array"
+    },
+    "implementation_notes": {
+      "maxLength": 1000,
+      "minLength": 5,
+      "title": "Implementation Notes",
+      "type": "string"
+    }
+  },
+  "required": [
+    "style_id",
+    "name",
+    "source_url",
+    "source_creator",
+    "best_for",
+    "anti_patterns",
+    "surface_polarity",
+    "background_hex",
+    "surface_card_hex",
+    "surface_border_hex",
+    "text_primary_hex",
+    "text_muted_hex",
+    "accent_palette",
+    "backdrop_texture",
+    "font_family_heading",
+    "caption_style",
+    "preferred_shot_mix",
+    "pacing_profile",
+    "preferred_skill_categories",
+    "after_window_sec",
+    "implementation_notes"
+  ],
+  "title": "VideoStyleProfile",
+  "type": "object"
+}
