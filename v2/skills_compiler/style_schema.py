@@ -46,6 +46,7 @@ CalloutSkin = Literal[
     "editorial_footnote",
     "brutalist_sticker",
     "glass_chip",
+    "none",
 ]
 TransitionStyle = Literal[
     "spring_cut",
@@ -63,6 +64,9 @@ ShotPrimitive = Literal[
     "editorial_card",
     "bento_metrics",
     "split_compare",
+    "card_stack",
+    "hero_metric",
+    "kinetic_statement",
 ]
 SkillCategory = Literal[
     "transition",

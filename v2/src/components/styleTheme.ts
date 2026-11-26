@@ -33,7 +33,8 @@ export type ResolvedStyleTheme = {
     | "stat_badge"
     | "editorial_footnote"
     | "brutalist_sticker"
-    | "glass_chip";
+    | "glass_chip"
+    | "none";
   transitionStyle:
     | "spring_cut"
     | "slide_wipe"
@@ -86,14 +87,20 @@ export function resolveCardChrome(
       : theme.cardShadowStyle === "none"
         ? "none"
         : theme.cardShadowStyle === "glass"
-          ? `0 20px 50px -18px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.10)`
+          ? theme.isLightSurface
+            ? "0 18px 46px -18px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.90)"
+            : "0 20px 50px -18px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.10)"
           : theme.isLightSurface
             ? "0 16px 42px -18px rgba(15, 23, 42, 0.14)"
             : `0 20px 56px -22px ${accentHex}2A`;
 
   return {
     backgroundColor:
-      theme.cardShadowStyle === "glass" ? "rgba(19, 30, 54, 0.76)" : theme.surfaceCardHex,
+      theme.cardShadowStyle === "glass"
+        ? theme.isLightSurface
+          ? "rgba(255, 255, 255, 0.84)"
+          : "rgba(19, 30, 54, 0.76)"
+        : theme.surfaceCardHex,
     borderWidth: `${theme.cardBorderPx}px`,
     borderStyle: "solid",
     borderColor,

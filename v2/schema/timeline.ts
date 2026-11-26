@@ -2,6 +2,7 @@ import Ajv2020 from "ajv/dist/2020";
 import timelineJsonSchema from "./timeline.schema.json";
 import type {
   Beat,
+  MicroCue,
   SafeZone,
   Screen,
   ScreenLine,
@@ -11,7 +12,16 @@ import type {
 } from "../src/types/timeline";
 
 export type Timeline = VideoTimelineV2;
-export type { Beat, SafeZone, Screen, ScreenLine, SfxEvent, VideoTimelineV2, WordTiming };
+export type {
+  Beat,
+  MicroCue,
+  SafeZone,
+  Screen,
+  ScreenLine,
+  SfxEvent,
+  VideoTimelineV2,
+  WordTiming,
+};
 
 const ajv = new Ajv2020({ allErrors: true, strict: false });
 const validateTimeline = ajv.compile<VideoTimelineV2>(timelineJsonSchema);

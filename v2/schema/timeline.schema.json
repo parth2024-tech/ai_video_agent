@@ -69,7 +69,10 @@
             "flow_diagram",
             "editorial_card",
             "bento_metrics",
-            "split_compare"
+            "split_compare",
+            "card_stack",
+            "hero_metric",
+            "kinetic_statement"
           ],
           "title": "Shot Type",
           "type": "string"
@@ -132,6 +135,18 @@
           ],
           "default": null,
           "title": "Skill Id"
+        },
+        "micro_cues": {
+          "items": {
+            "$ref": "#/$defs/MicroCue"
+          },
+          "title": "Micro Cues",
+          "type": "array"
+        },
+        "show_callout": {
+          "default": true,
+          "title": "Show Callout",
+          "type": "boolean"
         }
       },
       "required": [
@@ -350,6 +365,67 @@
         "easing"
       ],
       "title": "KeyframeTransform",
+      "type": "object"
+    },
+    "MicroCue": {
+      "additionalProperties": false,
+      "properties": {
+        "anchor_word": {
+          "maxLength": 48,
+          "minLength": 1,
+          "title": "Anchor Word",
+          "type": "string"
+        },
+        "action": {
+          "enum": [
+            "tap_ripple",
+            "card_deal",
+            "tile_spotlight",
+            "gauge_sweep",
+            "scroll_to_item",
+            "badge_pop",
+            "highlight_sweep"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "target_index": {
+          "default": 0,
+          "maximum": 8,
+          "minimum": 0,
+          "title": "Target Index",
+          "type": "integer"
+        },
+        "sfx_hint": {
+          "default": "none",
+          "enum": [
+            "soft_tap",
+            "ui_pop",
+            "tick",
+            "none"
+          ],
+          "title": "Sfx Hint",
+          "type": "string"
+        },
+        "cue_ms": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cue Ms"
+        }
+      },
+      "required": [
+        "anchor_word",
+        "action"
+      ],
+      "title": "MicroCue",
       "type": "object"
     },
     "Notification": {
@@ -698,7 +774,8 @@
             "stat_badge",
             "editorial_footnote",
             "brutalist_sticker",
-            "glass_chip"
+            "glass_chip",
+            "none"
           ],
           "title": "Callout Skin",
           "type": "string"

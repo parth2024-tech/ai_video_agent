@@ -32,11 +32,53 @@ export type RoiCriticMetrics = {
   safeZoneChecks: number;
   siblingPairChecks: number;
   minScreenRoiStd: number;
+  minVerticalFillRatio: number;
+  maxVerticalGapRatio: number;
   screenFocusMaxWidthPct: number;
   interBeatRoiMeanAbsDiff: number;
   interBeat3DScreenMeanAbsDiff: number;
   comparedBeats: [number, number];
 };
+
+/**
+ * Gate 1: Vertical Canvas-Fill Critic for non-3D stages (9:16 short-form framing).
+ */
+export function evaluateVerticalCanvasFill(
+  stageRect: Rect2D,
+  captionBoxes: { bottom: number }[],
+  frameHeight = 1920,
+): { fillRatio: number; gapRatio: number; violations: string[] } {
+  const fillRatio = stageRect.height / frameHeight;
+  const captionBottom = Math.max(0, ...captionBoxes.map((b) => b.bottom));
+  const verticalGap = captionBottom > 0 ? Math.max(0, stageRect.top - captionBottom) : 0;
+  const gapRatio = verticalGap / frameHeight;
+  const violations: string[] = [];
+  if (fillRatio < 0.52) {
+    violations.push(
+      `Gate 1 (vertical_fill): stage height ${(fillRatio * 100).toFixed(1)}% (${Math.round(stageRect.height)}px) < 52.0% minimum.`,
+    );
+  }
+  if (gapRatio > 0.14) {
+    violations.push(
+      `Gate 1 (vertical_gap): dead whitespace below caption ${(gapRatio * 100).toFixed(1)}% (${Math.round(verticalGap)}px) > 14.0% max.`,
+    );
+  }
+  return { fillRatio, gapRatio, violations };
+}
+
+/**
+ * Gate 3: Entrance-clipping horizontal bounds guard (54 <= x <= 1026 on 1080px canvas).
+ */
+export function checkHorizontalEntranceBounds(
+  box: { left: number; right: number },
+  minX = 52,
+  maxX = 1028,
+): string | null {
+  if (box.left < minX || box.right > maxX) {
+    return `Gate 3 (entrance_clipping): horizontal bounds [${Math.round(box.left)}, ${Math.round(box.right)}] clip outside [${minX}, ${maxX}].`;
+  }
+  return null;
+}
 
 function toRect2D(box: RectBox): Rect2D {
   return {
@@ -140,6 +182,8 @@ export async function validateTimelineAndSafeZone(options: {
   const keyframes: string[] = [];
   const reports: AuditReport[] = [];
   let minScreenRoiStd = Infinity;
+  let minVerticalFillRatio = 1.0;
+  let maxVerticalGapRatio = 0.0;
   let screenFocusMaxWidthPct = 0;
   const beatWrapSamples = new Map<number, { png: PNG; rect: Rect2D; shotType: string }>();
 
@@ -159,8 +203,20 @@ export async function validateTimelineAndSafeZone(options: {
       const beatSpan = Math.max(1, beat.end_ms - beat.start_ms);
       const peakInstants = [
         {
+          label: "enter0",
+          ms: beat.start_ms,
+        },
+        {
+          label: "enter80",
+          ms: Math.min(beat.end_ms - 1, beat.start_ms + 80),
+        },
+        {
           label: "overshoot",
           ms: Math.min(beat.end_ms - 1, beat.start_ms + 180),
+        },
+        {
+          label: "enter320",
+          ms: Math.min(beat.end_ms - 1, beat.start_ms + 320),
         },
         {
           label: "wrap",
@@ -270,6 +326,36 @@ export async function validateTimelineAndSafeZone(options: {
 
         if (sample.label === "wrap") {
           beatWrapSamples.set(beat.id, { png, rect: roiRect, shotType: beat.shot_type });
+          if (!is3dBeat) {
+            const fillCheck = evaluateVerticalCanvasFill(roiRect, domReport.captionBoxes, timeline.height);
+            if (fillCheck.fillRatio < minVerticalFillRatio) {
+              minVerticalFillRatio = fillCheck.fillRatio;
+            }
+            if (fillCheck.gapRatio > maxVerticalGapRatio) {
+              maxVerticalGapRatio = fillCheck.gapRatio;
+            }
+            if (fillCheck.violations.length > 0) {
+              throw new Error(
+                `Beat ${beat.id} (${beat.shot_type}) failed vertical fill audit: ${fillCheck.violations.join(" ")}`,
+              );
+            }
+          }
+        }
+        if (
+          !is3dBeat &&
+          (sample.label === "enter0" ||
+            sample.label === "enter80" ||
+            sample.label === "overshoot" ||
+            sample.label === "enter320")
+        ) {
+          const clipErr = checkHorizontalEntranceBounds(
+            roiRect,
+            timeline.safe_zone.left - 4,
+            timeline.safe_zone.right + 4,
+          );
+          if (clipErr) {
+            throw new Error(`Beat ${beat.id} (${sample.label}): ${clipErr}`);
+          }
         }
       }
     }
@@ -330,6 +416,8 @@ export async function validateTimelineAndSafeZone(options: {
     safeZoneChecks: reports.reduce((s, r) => s + r.checkedSafeZoneNodes, 0),
     siblingPairChecks: reports.reduce((s, r) => s + r.checkedSiblingPairs, 0),
     minScreenRoiStd,
+    minVerticalFillRatio,
+    maxVerticalGapRatio,
     screenFocusMaxWidthPct,
     interBeatRoiMeanAbsDiff,
     interBeat3DScreenMeanAbsDiff,
@@ -337,10 +425,10 @@ export async function validateTimelineAndSafeZone(options: {
   };
 
   console.log(
-    `✅ [Peak-Envelope + Sibling + ROI Critic] Passed ${metrics.sampledFrames} frames (3/beat) | ` +
+    `✅ [Peak-Envelope + Sibling + ROI Critic] Passed ${metrics.sampledFrames} frames (6/beat) | ` +
       `${metrics.overflowChecks} overflow, ${metrics.safeZoneChecks} safe-zone, ${metrics.siblingPairChecks} sibling-pairs | ` +
+      `minFill=${(metrics.minVerticalFillRatio * 100).toFixed(1)}% maxGap=${(metrics.maxVerticalGapRatio * 100).toFixed(1)}% | ` +
       `minRoiStd=${metrics.minScreenRoiStd.toFixed(2)} (>5.0) | ` +
-      `screenFocusWidth=${metrics.screenFocusMaxWidthPct.toFixed(1)}% | ` +
       `Beat${firstBeatId}↔Beat${targetBeatId} MAD=${metrics.interBeatRoiMeanAbsDiff.toFixed(2)} (3D MAD=${metrics.interBeat3DScreenMeanAbsDiff.toFixed(2)})`,
   );
 

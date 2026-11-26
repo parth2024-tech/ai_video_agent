@@ -14,7 +14,39 @@ from v2.pipeline.repo_ingestor import RepoFacts
 from v2.pipeline.script_planner import ScriptPlan
 from v2.skills_compiler.skill_retriever import load_compiled_skills, skill_duration_ms
 from v2.skills_compiler.skill_schema import EditingSkill
-from v2.skills_compiler.style_schema import VideoStyleProfile
+from v2.skills_compiler.style_schema import VideoStyleProfile, relative_luminance
+
+STACK_WORD_RE = re.compile(
+    r"\b(?:typescript|javascript|react|next\.?js|python|node(?:\.js)?)\b",
+    re.IGNORECASE,
+)
+BANNED_DEV_LABELS = {"MODE", "CORE", "OUT", "ACTION", "CMD"}
+DEV_CLI_DETAIL_RE = re.compile(
+    r"^(?:npm|pnpm|yarn|bun|npx|cargo|pip)\s+(?:run|install|start|build|dev|test)\b",
+    re.IGNORECASE,
+)
+BRIGHT_ARCHETYPE_IDS = {
+    "editorial_kinetic",
+    "mobile_glass_frame",
+    "neo_brutalist_pop",
+    "bento_data_motion",
+}
+
+
+def _word_trigrams(text: str) -> set[tuple[str, str, str]]:
+    words = re.findall(r"[a-z0-9]+", text.lower())
+    if len(words) < 3:
+        return set()
+    return {(words[i], words[i + 1], words[i + 2]) for i in range(len(words) - 2)}
+
+
+def _trigram_jaccard(text_a: str, text_b: str) -> float:
+    a = _word_trigrams(text_a)
+    b = _word_trigrams(text_b)
+    if not a or not b:
+        return 0.0
+    union = a | b
+    return len(a & b) / len(union) if union else 0.0
 
 BOILERPLATE_INTRO_RE = re.compile(
     r"(?i)(?:^\s*(?:meet|introducing|welcome\s+to|discover)\b|\bis\s+an\s+open[- ]source\b)"
@@ -165,10 +197,15 @@ def _text_matches_feature_tokens(text: str, feature_tokens: set[str]) -> bool:
 
 
 def prioritize_feature_tokens(feature_tokens: set[str], limit: int = 8) -> list[str]:
-    """Order extracted domain feature tokens cleanly (pure readable words first, no numeric prefixes)."""
+    """Order concrete product/domain nouns cleanly first (3..9 chars before verbose multi-word/gerund adjectives)."""
     return sorted(
         feature_tokens,
-        key=lambda t: (any(ch.isdigit() for ch in t) or t.startswith("-"), -len(t), t),
+        key=lambda t: (
+            any(ch.isdigit() for ch in t) or t.startswith("-"),
+            t.endswith("ing") or len(t) > 9,
+            -len(t) if len(t) <= 9 else len(t),
+            t,
+        ),
     )[:limit]
 
 
@@ -234,12 +271,25 @@ def evaluate_script_plan(
     requires_laptop = style is None or style.style_id in ("dark_macbook_studio_v1", "dev_macbook_3d") or "laptop_3d" in style.preferred_shot_mix
     if requires_laptop and "laptop_3d" not in shot_types:
         violations.append("At least 1 beat must use 'laptop_3d'.")
-    if style is not None and style.style_id not in ("dark_macbook_studio_v1", "dev_macbook_3d"):
+    is_non_dev_style = style is not None and style.style_id not in ("dark_macbook_studio_v1", "dev_macbook_3d")
+    if style is not None:
+        bg_lum = relative_luminance(style.background_hex)
+        if style.style_id in BRIGHT_ARCHETYPE_IDS and bg_lum < 0.72:
+            violations.append(
+                f"Theme luminance: '{style.style_id}' background {style.background_hex} has luminance {bg_lum:.2f} (< 0.72)."
+            )
+        if not is_non_dev_style and bg_lum > 0.18:
+            violations.append(
+                f"Theme luminance: '{style.style_id}' background {style.background_hex} has luminance {bg_lum:.2f} (> 0.18)."
+            )
+    if is_non_dev_style:
         for idx_s in range(len(beats) - 2):
             if beats[idx_s].shot_type == beats[idx_s + 1].shot_type == beats[idx_s + 2].shot_type:
                 violations.append(
                     f"Anti-monotony: Beats {beats[idx_s].id}..{beats[idx_s + 2].id} repeat shot_type='{beats[idx_s].shot_type}' 3 times in a row."
                 )
+
+    stack_mentions = 0
 
     cam_modes_3d = {b.camera_mode for b in beats if b.shot_type == "laptop_3d"}
     if sum(1 for b in beats if b.shot_type == "laptop_3d") >= 2 and len(cam_modes_3d) < 2:
@@ -359,6 +409,48 @@ def evaluate_script_plan(
         if b.notification and b.notification.body.strip():
             notif_body_counts[b.notification.body.strip().lower()] += 1
 
+        if is_non_dev_style:
+            if style is not None and "laptop_3d" not in style.preferred_shot_mix and b.shot_type == "laptop_3d":
+                violations.append(
+                    f"Beat {b.id}: shot_type 'laptop_3d' is banned for non-dev style '{style.style_id}'."
+                )
+            stack_blob = " ".join(
+                [
+                    b.display_text,
+                    b.screen.subtitle or "",
+                    *(f"{l.label} {l.detail}" for l in b.screen.lines),
+                    b.notification.title if b.notification else "",
+                    b.notification.body if b.notification else "",
+                ]
+            )
+            stack_mentions += len(STACK_WORD_RE.findall(stack_blob))
+            if b.shot_type != "laptop_3d":
+                for idx_l, line in enumerate(b.screen.lines):
+                    lbl_up = line.label.strip().upper()
+                    if lbl_up in BANNED_DEV_LABELS:
+                        violations.append(
+                            f"Beat {b.id} (screen.lines[{idx_l}].label): banned developer/slide tag '{line.label}' outside dev_macbook_3d."
+                        )
+                    if DEV_CLI_DETAIL_RE.match(line.detail.strip()) or DEV_CLI_DETAIL_RE.match(line.label.strip()):
+                        violations.append(
+                            f"Beat {b.id} (screen.lines[{idx_l}]): raw CLI install/run text '{line.detail}' belongs only in laptop_3d."
+                        )
+
+        line_blob = " ".join(f"{l.label} {l.detail}" for l in b.screen.lines)
+        if line_blob.strip():
+            j_disp = _trigram_jaccard(line_blob, b.display_text)
+            if j_disp > 0.30:
+                violations.append(
+                    f"Beat {b.id} (anti_duplication): screen.lines repeats >30% 3-grams from display_text ({j_disp:.2f}); show complementary visual telemetry instead."
+                )
+            if b.show_callout and b.notification:
+                notif_blob = f"{b.notification.title} {b.notification.body}"
+                j_notif = _trigram_jaccard(line_blob, notif_blob)
+                if j_notif > 0.30:
+                    violations.append(
+                        f"Beat {b.id} (anti_duplication): screen.lines repeats >30% 3-grams from notification ({j_notif:.2f})."
+                    )
+
         # Cross-beat row signature & detail repetition tracking
         sig = tuple((l.label.strip().lower(), l.detail.strip().lower()) for l in b.screen.lines)
         if sig in seen_line_signatures:
@@ -438,6 +530,11 @@ def evaluate_script_plan(
             violations.append(
                 f"Recycled notification.body '{body_val}' repeats across {body_count} beats (max 2 allowed)."
             )
+
+    if is_non_dev_style and stack_mentions > 1:
+        violations.append(
+            f"Stack-word spam: non-dev video mentions stack terms (TypeScript/React/Python/etc.) {stack_mentions} times (max 1 allowed)."
+        )
 
     # Phase 3: Deterministic Learned Skill Existence, Cooldown, Restraint Budget & Duration Fit
     active_skills = [b.skill_id for b in beats if b.skill_id]

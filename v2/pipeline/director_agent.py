@@ -17,8 +17,10 @@ import httpx
 from pydantic import ValidationError
 
 from v2.pipeline.cache import StageCache, sha256_json
-from v2.pipeline.pronunciation import normalize_for_tts
+from v2.pipeline.cue_binder import default_cues_for_beat
+from v2.pipeline.pronunciation import normalize_for_tts, normalize_identifier_for_speech
 from v2.pipeline.repo_ingestor import RepoFacts
+from v2.schema.timeline_model import MicroCue
 from v2.pipeline.script_critic import (
     ACADEMIC_SLOP_RE,
     BOILERPLATE_INTRO_RE,
@@ -46,7 +48,7 @@ from v2.skills_compiler.skill_retriever import (
 from v2.skills_compiler.style_retriever import select_style_for_topic
 from v2.skills_compiler.style_schema import VideoStyleProfile
 
-DIRECTOR_SPEC_VERSION = "director-agent-v21"
+DIRECTOR_SPEC_VERSION = "director-agent-v23"
 
 DEFAULT_ACCENTS = ["#00F0FF", "#10B981", "#38BDF8", "#FB7185", "#FBBF24", "#22D3EE"]
 BANNED_PURPLE_HEX = {"#6366F1", "#7C3AED", "#8B5CF6", "#A855F7", "#9333EA", "#4F46E5"}
@@ -68,6 +70,9 @@ VALID_SHOTS = {
     "editorial_card",
     "bento_metrics",
     "split_compare",
+    "card_stack",
+    "hero_metric",
+    "kinetic_statement",
 }
 
 
@@ -254,16 +259,24 @@ def _build_storyboard_patch_prompts(
     facts: RepoFacts,
     draft_beats: list[dict[str, Any]],
     prior_violations: list[str],
+    style: Optional[VideoStyleProfile] = None,
 ) -> tuple[str, str]:
-    lang_badge = f"{facts.primary_language} App"
+    is_non_dev = style is not None and style.style_id not in ("dark_macbook_studio_v1", "dev_macbook_3d")
+    lang_badge = "Zero Guesswork" if is_non_dev else f"{facts.primary_language} App"
+    brand_display = normalize_identifier_for_speech(facts.repo_name).title() if is_non_dev else facts.repo_name
+    extra_non_dev = (
+        "\n- NEVER mention programming languages/frameworks (TypeScript, React, Python, Next.js) more than ONCE total across all 6 beats!"
+        if is_non_dev
+        else ""
+    )
     sys_prompt = f"""Patch ONLY the failing beats in the existing 6-beat storyboard (JSON only).
 RULES:
-- Beat 1 MUST be 7-10 words.
+- Beat 1 MUST be 6-10 words (strictly <= 11 words).
 - Beats 2..6 MUST be 14-16 everyday spoken words EACH so ALL 6 beats total 80..92 words.
 - Plain spoken English ONLY in display_text: NEVER paste literal shell commands, quotes around CLI pipes, '[', ']', '\\', or '|' in display_text (keep CLI commands solely in "command").
 - Beat 6 MUST end with a closing CTA (Install/Run/Try/Star...).
 - NEVER invent timing metrics (like "4.2s" or "0.0s") or bare digits ("0", "3", "100")! Use short non-numeric labels like "{lang_badge}" or "{facts.license}" unless an exact number with units exists in VERIFIED_NUMBERS.
-- highlight_phrase MUST be an exact 1-3 word substring inside your edited display_text."""
+- highlight_phrase MUST be an exact 1-3 word substring inside your edited display_text.{extra_non_dev}"""
     compact_beats = [
         {
             "id": int(b.get("id") or i + 1),
@@ -282,7 +295,7 @@ RULES:
         f"CLI:{json.dumps(facts.cli_commands[:6])}\n"
         f"ERRORS:\n- " + "\n- ".join(prior_violations[:6]) + "\n"
         'OUTPUT JSON ONLY (rewrite EVERY beat that has errors or <14 words on Beats 2..6 as a 14-16 word two-clause sentence joined by while/so/and): '
-        f'{{"patches":[{{"id":3,"display_text":"{facts.repo_name} organizes complex workflows into clear steps while keeping everything easy to use daily.","highlight_phrase":"clear steps","metric_value":"{lang_badge}"}}]}}'
+        f'{{"patches":[{{"id":3,"display_text":"{brand_display} organizes complex workflows into clear steps while keeping everything easy to use daily.","highlight_phrase":"clear steps","metric_value":"{lang_badge}"}}]}}'
     )
     return sys_prompt, usr_prompt
 
@@ -293,57 +306,76 @@ def _build_storyboard_prompts(
     prior_beats: Optional[list[dict[str, Any]]] = None,
     style: Optional[VideoStyleProfile] = None,
 ) -> tuple[str, str]:
+    is_non_dev = style is not None and style.style_id not in ("dark_macbook_studio_v1", "dev_macbook_3d")
     shot_mix_hint = (
         f"Beat 1 shot_type='{style.preferred_shot_mix[0]}', then rotate creatively across {list(style.preferred_shot_mix)} (never stick to one shot type or repeat >2 in a row)."
-        if style and style.style_id not in ("dark_macbook_studio_v1", "dev_macbook_3d")
+        if is_non_dev and style is not None
         else 'Beat 1 shot_type="kinetic_hook"/HERO_ISOMETRIC; Beat 2 shot_type="flow_diagram"/SCREEN_FOCUS; Beat 3 KEYBOARD_MACRO, Beat 4 SCREEN_FOCUS, Beat 5 HERO_ISOMETRIC, Beat 6 WIDE_DESK (all laptop_3d).'
     )
     accents_hint = list(style.accent_palette) if style else DEFAULT_ACCENTS
-    sys_prompt = f"""Generate a crisp 6-beat developer video storyboard (JSON only).
+    non_dev_rule = (
+        "\n7) CONSUMER/EXPLAINER RULE: Mention tech stack terms (TypeScript, React, Next.js, Python, Node) AT MOST ONCE total across ALL 6 beats — talk purely about user outcomes & features! Output 2-3 micro_cues per beat: [{\"anchor_word\":\"...\",\"action\":\"tap_ripple|card_deal|tile_spotlight|gauge_sweep|scroll_to_item|badge_pop|highlight_sweep\",\"target_index\":0..2,\"sfx_hint\":\"soft_tap|ui_pop|tick|none\"}]."
+        if is_non_dev
+        else ""
+    )
+    sys_prompt = f"""Generate a crisp 6-beat vertical short-form video storyboard (JSON only).
 RULES:
 1) Exactly 6 beats (id 1..6). Total display_text words across ALL 6 beats MUST be 78..92:
    - Beat 1: crisp 7-10 word hook (NEVER "Meet", "Introducing", "Discover", or "open-source").
    - Beats 2..6: write 14-16 everyday words EACH using a TWO-CLAUSE sentence (e.g. "... while ... so ...")! Plain spoken English ONLY: NEVER paste '[', ']', '\\', '|', or backticks in display_text (keep flags/pipes solely in "command").
    - Beat 6: MUST be a closing CTA ("Install...", "Run...", "Try...", or "Star...").
 2) Shot mix: {shot_mix_hint}
-   - Valid shot_type values: laptop_3d | mobile_device | kinetic_hook | flow_diagram | editorial_card | bento_metrics | split_compare.
+   - Valid shot_type values: laptop_3d | mobile_device | kinetic_hook | flow_diagram | editorial_card | bento_metrics | split_compare | card_stack | hero_metric | kinetic_statement.
 3) SEMANTIC + COMMAND GROUNDING:
    - Every command MUST come verbatim from cli_commands (or documented binary+flags) AND match what that beat's display_text talks about (e.g. if narration says "--json", command MUST have "--json").
-   - Every number MUST appear verbatim in verified_numbers with units (otherwise use non-numeric labels like "Next.js CLI", "TypeScript", "Local First" — NEVER invent timings like "4.2s" or bare digits like "0", "3", "100").
+   - Every number MUST appear verbatim in verified_numbers with units (otherwise use non-numeric labels like "Real Savings", "Zero Guesswork", "Local First" — NEVER invent timings like "4.2s" or bare digits like "0", "3", "100").
 4) highlight_phrase MUST be an exact 1-3 word substring inside display_text. Cycle accent_color from {accents_hint}. Never use purple hex colors.
 5) SKILL RESTRAINT: Optional "skill_id" (null or a skill_id from AVAILABLE_SKILLS) on AT MOST 2-3 hero beats where trigger_condition fits and duration_ms fits beat duration; NEVER reuse the same skill_id within 2 consecutive beats.
-6) FEATURE GROUNDING: Every middle beat (2..5) MUST describe real domain features/tracks from 'features' — NEVER generic boilerplate like "compiles TypeScript" or "runs smoothly without restarting the server"."""
+6) FEATURE GROUNDING: Every middle beat (2..5) MUST describe real domain features/tracks from 'features' — NEVER generic boilerplate like "compiles TypeScript" or "runs smoothly without restarting the server".{non_dev_rule}"""
 
     skills_catalog = format_skills_for_director(load_compiled_skills())
     pri_nums = _prioritized_numbers(facts)
-    badge_1 = pri_nums[0] if pri_nums else f"{facts.primary_language} App"
+    brand_display = (
+        normalize_identifier_for_speech(facts.repo_name).title()
+        if is_non_dev
+        else facts.repo_name
+    )
+    badge_1 = pri_nums[0] if pri_nums else ("Daily Habits" if is_non_dev else f"{facts.primary_language} App")
     domain_kws = prioritize_feature_tokens(_extract_feature_tokens(facts), 12)
     sample_kw = domain_kws[0] if domain_kws else facts.primary_language.lower()
+    clean_tagline = (
+        re.sub(r"\b(?:built\s+with|using|in)\s+(?:typescript|javascript|react|next\.?js|python|node(?:\.js)?)(?:\s*\+\s*(?:typescript|javascript|react|next\.?js))*\b", "", facts.tagline, flags=re.IGNORECASE)
+        if is_non_dev
+        else facts.tagline
+    ).strip(" ,.-")
 
     compact_facts = {
-        "repo": facts.repo_name,
-        "tagline": facts.tagline[:140],
+        "repo": brand_display,
+        "tagline": (clean_tagline or facts.tagline)[:140],
         "stars": facts.stars_display if facts.stars > 0 else "New Repo",
         "license": facts.license,
-        "lang": facts.primary_language,
         "cli_commands": facts.cli_commands[:10],
         "benchmarks": [b[:100] for b in facts.benchmarks_and_numbers[:4]],
         "verified_numbers": pri_nums,
         "feature_keywords": domain_kws,
         "features": [f[:95] for f in facts.key_features[:8]],
     }
+    if not is_non_dev:
+        compact_facts["lang"] = facts.primary_language
     shot_example_1 = style.preferred_shot_mix[0] if style and style.preferred_shot_mix else "kinetic_hook"
     shot_example_2 = style.preferred_shot_mix[1] if style and len(style.preferred_shot_mix) > 1 else "flow_diagram"
     accent_1 = style.accent_palette[0] if style and style.accent_palette else "#00F0FF"
     accent_2 = style.accent_palette[1] if style and len(style.accent_palette) > 1 else "#10B981"
+    metric_label_ex = "FOCUS" if is_non_dev else "STACK"
+    metric_val_2 = "Daily Flow" if is_non_dev else facts.primary_language
     schema = (
         '{"beats":['
         f'{{"id":1,"eyebrow":"01 / HOOK","shot_type":"{shot_example_1}","camera_mode":"HERO_ISOMETRIC","accent_color":"{accent_1}","skill_id":null,'
-        f'"display_text":"Stop guessing how {facts.repo_name} simplifies confusing workflows daily.","highlight_phrase":"simplifies confusing",'
-        f'"command":"{facts.cli_commands[0] if facts.cli_commands else facts.binary_names[0]}","metric_label":"STACK","metric_value":"{badge_1}","subtitle":"Core Hub"}},'
-        f'{{"id":2,"eyebrow":"02 / FLOW","shot_type":"{shot_example_2}","camera_mode":"SCREEN_FOCUS","accent_color":"{accent_2}","skill_id":null,'
-        f'"display_text":"{facts.repo_name} guides users through {sample_kw} step by step while keeping every lesson clear.","highlight_phrase":"{sample_kw}",'
-        f'"command":"{facts.cli_commands[1] if len(facts.cli_commands) > 1 else facts.binary_names[0]}","metric_label":"ENGINE","metric_value":"{facts.primary_language}","subtitle":"Real {sample_kw}"}}'
+        f'"display_text":"Stop guessing how {brand_display} simplifies confusing workflows daily.","highlight_phrase":"simplifies confusing",'
+        f'"command":"{facts.cli_commands[0] if facts.cli_commands else facts.binary_names[0]}","metric_label":"{metric_label_ex}","metric_value":"{badge_1}","subtitle":"Core Focus"}},'
+        f'{{"id":2,"eyebrow":"02 / {sample_kw.upper()[:12]}","shot_type":"{shot_example_2}","camera_mode":"SCREEN_FOCUS","accent_color":"{accent_2}","skill_id":null,'
+        f'"display_text":"{brand_display} guides users through {sample_kw} step by step while keeping every lesson clear.","highlight_phrase":"{sample_kw}",'
+        f'"command":"{facts.cli_commands[1] if len(facts.cli_commands) > 1 else facts.binary_names[0]}","metric_label":"TRACK","metric_value":"{metric_val_2}","subtitle":"Real {sample_kw}"}}'
         ']}'
     )
     feedback = ""
@@ -377,14 +409,21 @@ def _build_screen_prompts(
     storyboard_beats: list[dict[str, Any]],
     prior_violations: list[str],
     used_details: Optional[list[str]] = None,
+    style: Optional[VideoStyleProfile] = None,
 ) -> tuple[str, str]:
-    sys_prompt = """Populate terminal screen lines and bottom notifications for EACH beat in BEATS (JSON only, one entry per id).
+    is_non_dev = style is not None and style.style_id not in ("dark_macbook_studio_v1", "dev_macbook_3d")
+    label_rule = (
+        "\n6) NON-DEV VISUAL CARD RULE: NEVER use developer labels ('MODE', 'CORE', 'OUT', 'ACTION', 'CMD') or shell commands ('npm run dev')! Use domain labels like 'TRACK', 'BENEFIT', 'PROOF', 'CHECK', 'SIGNAL'. NEVER copy 3-word phrases verbatim from beat summary or notification!"
+        if is_non_dev
+        else ""
+    )
+    sys_prompt = f"""Populate visual stage cards/rows and callout badges for EACH beat in BEATS (JSON only, one entry per id).
 RULES:
 1) Output an entry in "screens" for EVERY id in BEATS (preserve exact id integers!).
-2) Each beat needs: notification {title (<=30 chars), body (<=44 chars)}, and 3 unique lines [{label, detail (<=44 chars), tone in [cyan,emerald,amber,rose,slate]}].
-3) UNIQUE PER-BEAT ROWS & SEMANTIC MATCH: Every beat MUST have 3 fresh rows tailored to THAT beat's command/summary (NEVER copy DO_NOT_REUSE_ROWS or repeat across beats) AND MUST include must_echo_word inside notification.body OR lines[0].detail!
+2) Each beat needs: notification {{title (<=30 chars), body (<=44 chars)}}, and 3 unique lines [{{label, detail (<=44 chars), tone in [cyan,emerald,amber,rose,slate]}}].
+3) UNIQUE PER-BEAT ROWS & COMPLEMENTARY VISUALS: Every beat MUST have 3 fresh rows tailored to THAT beat (NEVER copy DO_NOT_REUSE_ROWS or repeat across beats), include ONE topical word from must_echo_one_keyword, and show COMPLEMENTARY concrete facts rather than parroting the caption sentence!
 4) NO PLACEHOLDERS OR BARE NUMBERS: NEVER output shot/camera names ("Flow Diagram", "Keyboard Macro", "Screen Focus", "Hero Shot", "Wide Desk", "INPUT -> PIPE"), single digits ("8"), or raw floats ("5.2") without units!
-5) ZERO INVENTIONS: Any number in detail or notification MUST come verbatim from benchmark_numbers (NEVER turn github_stars into "files processed", and NEVER invent "0.1s" or "10x"; use words like "Instant view" or "Git diff" instead)."""
+5) ZERO INVENTIONS OR FAKE NUMBERS: Write ZERO digits (0-9) inside detail or notification.body UNLESS that exact number appears verbatim in benchmark_numbers! NEVER write '100', '90%', '100k', '70', or '2s'—use pure words ("Zero fees", "Clear guide", "Fast check") instead.{label_rule}"""
 
     def _pick_echo_words(beat: dict[str, Any]) -> list[str]:
         toks = sorted(
@@ -409,16 +448,23 @@ RULES:
         for b in storyboard_beats
     ]
     bench_only = [n for n in _prioritized_numbers(facts) if n != facts.stars_display]
-    compact_facts = {
-        "repo": facts.repo_name,
-        "lang": facts.primary_language,
+    brand_display = normalize_identifier_for_speech(facts.repo_name).title() if is_non_dev else facts.repo_name
+    compact_facts: dict[str, Any] = {
+        "repo": brand_display,
         "license": facts.license,
         "github_stars": facts.stars_display if facts.stars > 0 else "Open Source",
         "benchmark_numbers": bench_only,
         "features": [f[:85] for f in facts.key_features[:5]],
     }
+    if not is_non_dev:
+        compact_facts["lang"] = facts.primary_language
     schema = (
-        '{"screens":[{"id":1,"mode":"terminal_remotes","notification":{"title":"...","body":"..."},'
+        '{"screens":[{"id":1,"notification":{"title":"Clear Savings","body":"Real daily habit guide"},'
+        '"lines":[{"label":"TRACK","detail":"Zero jargon money habit","tone":"cyan"},'
+        '{"label":"BENEFIT","detail":"Built for everyday clarity","tone":"emerald"},'
+        '{"label":"PROOF","detail":"Interactive module ready","tone":"amber"}]}]}'
+        if is_non_dev
+        else '{"screens":[{"id":1,"mode":"terminal_remotes","notification":{"title":"...","body":"..."},'
         '"lines":[{"label":"MODE","detail":"<=44 chars","tone":"cyan"},'
         '{"label":"CORE","detail":"<=44 chars","tone":"emerald"},'
         '{"label":"OUT","detail":"<=44 chars","tone":"amber"}]}]}'
@@ -469,9 +515,19 @@ def _assemble_script_plan(
             words = display_text.split()
             highlight = " ".join(words[: min(2, len(words))])
 
-        shot_type = str(rb.get("shot_type") or "laptop_3d")
-        if shot_type not in VALID_SHOTS:
-            shot_type = "laptop_3d"
+        default_non_dev_shot = (
+            style.preferred_shot_mix[(idx - 1) % len(style.preferred_shot_mix)]
+            if style is not None and style.preferred_shot_mix
+            else "editorial_card"
+        )
+        forbids_laptop = (
+            style is not None
+            and style.style_id not in ("dark_macbook_studio_v1", "dev_macbook_3d")
+            and "laptop_3d" not in style.preferred_shot_mix
+        )
+        shot_type = str(rb.get("shot_type") or (default_non_dev_shot if forbids_laptop else "laptop_3d"))
+        if shot_type not in VALID_SHOTS or (forbids_laptop and shot_type == "laptop_3d"):
+            shot_type = default_non_dev_shot if forbids_laptop else "laptop_3d"
 
         camera_mode = str(rb.get("camera_mode") or "HERO_ISOMETRIC")
         if camera_mode not in VALID_CAMERAS:
@@ -527,9 +583,10 @@ def _assemble_script_plan(
             raw_eyebrow = f"0{idx} / ENGINE"
         if len(lines) == 2:
             feat_fb = facts.key_features[(idx - 1) % max(1, len(facts.key_features))] if facts.key_features else str(rb.get("subtitle") or facts.primary_language)
+            fallback_lbl = "CORE" if shot_type == "laptop_3d" else "INSIGHT"
             lines.append(
                 ScreenLineSpec(
-                    label="CORE",
+                    label=fallback_lbl,
                     detail=_clip_words(feat_fb, 56),
                     tone="slate",
                 )
@@ -543,16 +600,43 @@ def _assemble_script_plan(
             body=_clip_words(str(raw_notif["body"]), 46),
         )
 
+        is_dev_shot = shot_type == "laptop_3d" or (style is None or style.style_id in ("dark_macbook_studio_v1", "dev_macbook_3d"))
+        clean_brand_title = normalize_identifier_for_speech(facts.repo_name).title()
+        win_title = (
+            f"{facts.repo_name} — zsh"[:64]
+            if is_dev_shot
+            else f"{clean_brand_title} · {str(rb.get('subtitle') or 'Live Guide')}"[:64]
+        )
+
         screen = ScreenSpec(
-            window_title=f"{facts.repo_name} — zsh"[:64],
+            window_title=win_title,
             mode=scr_mode,  # type: ignore[arg-type]
             command=str(rb.get("command") or fallback_cmd)[:96],
             prompt="~ ❯",
             subtitle=str(rb.get("subtitle") or facts.tagline)[:96],
-            metric_label=str(rb.get("metric_label") or facts.primary_language.upper())[:48],
+            metric_label=str(rb.get("metric_label") or ("FOCUS" if not is_dev_shot else facts.primary_language.upper()))[:48],
             metric_value=str(rb.get("metric_value") or facts.stars_display or facts.license)[:48],
             progress_pct=94.0 if shot_type == "flow_diagram" else 100.0,
             lines=lines,
+        )
+
+        raw_cues = rb.get("micro_cues")
+        parsed_cues: list[MicroCue] = []
+        if isinstance(raw_cues, list):
+            for rc in raw_cues[:4]:
+                if isinstance(rc, dict) and str(rc.get("anchor_word") or "").strip():
+                    try:
+                        parsed_cues.append(MicroCue.model_validate(rc))
+                    except Exception:
+                        pass
+        if len(parsed_cues) < 2:
+            parsed_cues = default_cues_for_beat(shot_type, display_text)
+
+        full_bleed_shots = {"mobile_device", "card_stack", "hero_metric", "kinetic_statement", "bento_metrics"}
+        callout_skin = style.callout_skin if style else "notification_pill"
+        show_callout = (
+            callout_skin != "none"
+            and (is_dev_shot or shot_type not in full_bleed_shots or idx == len(raw_beats))
         )
 
         raw_skill_id = rb.get("skill_id")
@@ -575,6 +659,8 @@ def _assemble_script_plan(
                 notification=notif,
                 screen=screen,
                 skill_id=clean_skill_id,
+                micro_cues=parsed_cues,
+                show_callout=show_callout,
             )
         )
 
@@ -708,6 +794,8 @@ def generate_grounded_script_plan(
                         "restraint",
                         "exceeds beat duration",
                         "(feature_grounding)",
+                        "Stack-word spam",
+                        "Anti-monotony",
                     )
                 )
                 if need_storyboard:
@@ -718,7 +806,7 @@ def generate_grounded_script_plan(
                         and patch_failures < 2
                     )
                     if use_patch and last_failed_beats is not None:
-                        sb_sys, sb_usr = _build_storyboard_patch_prompts(facts, last_failed_beats, violations)
+                        sb_sys, sb_usr = _build_storyboard_patch_prompts(facts, last_failed_beats, violations, style=active_style)
                         sb_prefix = '{"patches":['
                     else:
                         sb_sys, sb_usr = _build_storyboard_prompts(facts, violations, last_failed_beats, style=active_style)
@@ -776,7 +864,16 @@ def generate_grounded_script_plan(
                         m_b = re.match(r"Beat (\d+)\b", v)
                         if m_b:
                             bad_ids.add(int(m_b.group(1)))
-                        elif "Recycled terminal row detail" in v or "Recycled notification.body" in v:
+                        elif any(
+                            tag in v
+                            for tag in (
+                                "Recycled terminal row detail",
+                                "Recycled notification.body",
+                                "banned developer/slide tag",
+                                "raw CLI install/run text",
+                                "anti_duplication",
+                            )
+                        ):
                             bad_ids.update(expected_ids)
                 if not bad_ids:
                     bad_ids.update(expected_ids)
@@ -793,7 +890,7 @@ def generate_grounded_script_plan(
                         for ln in (screens_by_id[sid].get("lines") or [])
                         if isinstance(ln, dict) and ln.get("detail")
                     ]
-                    sc_sys, sc_usr = _build_screen_prompts(facts, chunk, violations, used_rows)
+                    sc_sys, sc_usr = _build_screen_prompts(facts, chunk, violations, used_rows, style=active_style)
                     sc_resp = _extract_json_object(invoke_fn(sc_sys, sc_usr, attempt, '{"screens":['))
                     raw_sc_list: list[dict[str, Any]] = []
                     for alt_key in ("screens", "beats", "items"):

@@ -660,4 +660,184 @@ def audit_rendered_skills(
     return audits
 
 
+@dataclass
+class DeadFrameReport:
+    beat_id: int
+    windows_checked: int
+    frozen_windows: int
+    frozen_fraction: float
+    max_consecutive_frozen: int
+    window_mads: list[float] = field(default_factory=list)
+    passed: bool = True
+    reason: Optional[str] = None
+
+
+def evaluate_dead_frame_continuity_frames(
+    beat_id: int,
+    frames: list[np.ndarray],
+    caption_mask_ratio: float = 0.18,
+) -> DeadFrameReport:
+    """
+    Gate 2: Evaluate sequential 0.5s window motion energy with the top 18% Caption Zone masked out.
+    Rejects beats where >35% of windows are frozen (MAD<0.8 & flow<0.25) or >=3 consecutive windows (1.5s) freeze.
+    """
+    if len(frames) < 2:
+        return DeadFrameReport(
+            beat_id=beat_id,
+            windows_checked=0,
+            frozen_windows=0,
+            frozen_fraction=0.0,
+            max_consecutive_frozen=0,
+            passed=True,
+        )
+
+    h = frames[0].shape[0]
+    mask_y = min(h - 4, max(0, int(round(h * caption_mask_ratio))))
+    cropped = [f[mask_y:, :, :] for f in frames]
+
+    window_mads: list[float] = []
+    frozen_flags: list[bool] = []
+    for idx in range(len(cropped) - 1):
+        mad, flow = compute_motion_energy(cropped[idx], cropped[idx + 1])
+        window_mads.append(round(mad, 3))
+        frozen_flags.append(mad < 0.8 and flow < 0.25)
+
+    windows_checked = len(frozen_flags)
+    frozen_windows = sum(1 for x in frozen_flags if x)
+    frozen_fraction = frozen_windows / max(1, windows_checked)
+    max_streak = 0
+    cur_streak = 0
+    for is_frozen in frozen_flags:
+        if is_frozen:
+            cur_streak += 1
+            if cur_streak > max_streak:
+                max_streak = cur_streak
+        else:
+            cur_streak = 0
+
+    reason: Optional[str] = None
+    if frozen_fraction > 0.35 or max_streak >= 3:
+        reason = (
+            f"Beat {beat_id} frozen stage: {frozen_windows}/{windows_checked} windows "
+            f"({frozen_fraction * 100:.0f}%, max_streak={max_streak}, window_mads={window_mads})."
+        )
+    return DeadFrameReport(
+        beat_id=beat_id,
+        windows_checked=windows_checked,
+        frozen_windows=frozen_windows,
+        frozen_fraction=round(frozen_fraction, 3),
+        max_consecutive_frozen=max_streak,
+        window_mads=window_mads,
+        passed=reason is None,
+        reason=reason,
+    )
+
+
+def evaluate_beat_continuity(
+    video_path: Path,
+    beat: dict[str, Any],
+    step_ms: int = 500,
+    caption_mask_ratio: float = 0.18,
+) -> DeadFrameReport:
+    """Sample 0.5s windows across [start_ms+150, end_ms-120] and run Gate 2 Dead-Frame Continuity check."""
+    start_ms = int(beat["start_ms"])
+    end_ms = int(beat["end_ms"])
+    if end_ms - start_ms < 700:
+        return DeadFrameReport(
+            beat_id=int(beat["id"]),
+            windows_checked=0,
+            frozen_windows=0,
+            frozen_fraction=0.0,
+            max_consecutive_frozen=0,
+            passed=True,
+        )
+    sample_times: list[float] = []
+    t_ms = start_ms + 150
+    limit_ms = end_ms - 120
+    while t_ms <= limit_ms:
+        sample_times.append(t_ms / 1000.0)
+        t_ms += step_ms
+    if sample_times and (limit_ms / 1000.0 - sample_times[-1]) >= 0.28:
+        sample_times.append(limit_ms / 1000.0)
+
+    frames = [sample_video_frame_rgb(video_path, ts) for ts in sample_times]
+    return evaluate_dead_frame_continuity_frames(
+        beat_id=int(beat["id"]),
+        frames=frames,
+        caption_mask_ratio=caption_mask_ratio,
+    )
+
+
+def inject_continuity_repair_cues(
+    beat: dict[str, Any],
+    skills_by_id: dict[str, dict[str, Any]],
+) -> bool:
+    """Inject evenly spaced Layer-2 micro_cues and ambient camera push skill onto a frozen beat."""
+    start_ms = int(beat["start_ms"])
+    end_ms = int(beat["end_ms"])
+    dur = max(600, end_ms - start_ms)
+    shot = str(beat.get("shot_type") or "editorial_card")
+    action_by_shot = {
+        "mobile_device": "tap_ripple",
+        "card_stack": "card_deal",
+        "bento_metrics": "tile_spotlight",
+        "hero_metric": "gauge_sweep",
+        "kinetic_statement": "highlight_sweep",
+    }
+    action = action_by_shot.get(shot, "tile_spotlight")
+    beat["micro_cues"] = [
+        {
+            "anchor_word": f"auto_cue_{idx+1}",
+            "action": action,
+            "target_index": idx,
+            "sfx_hint": "none",
+            "cue_ms": int(round(start_ms + dur * frac)),
+        }
+        for idx, frac in enumerate((0.20, 0.50, 0.78))
+    ]
+    if not beat.get("skill_id") and "smooth_zoom_in_v1" in skills_by_id:
+        sk = skills_by_id["smooth_zoom_in_v1"]
+        sk_span = max(
+            (int(t.get("delay_ms", 0)) + int(t.get("duration_ms", 0)) for t in sk.get("transforms", [])),
+            default=0,
+        )
+        if sk_span <= int(dur * 0.92):
+            beat["skill_id"] = "smooth_zoom_in_v1"
+    return True
+
+
+def audit_dead_frames_across_timeline(
+    timeline_path: Path,
+    rendered_mp4: Path,
+    skills_dir: Path = DEFAULT_SKILLS_DIR,
+    rerender_fn: Optional[Callable[[], None]] = None,
+) -> list[DeadFrameReport]:
+    """Run Gate 2 Caption-Masked Dead-Frame Continuity across ALL beats; repair & re-render once if frozen."""
+    timeline = json.loads(timeline_path.read_text(encoding="utf-8"))
+    embedded_skills: dict[str, dict[str, Any]] = timeline.get("skills", {})
+
+    # Pre-load smooth_zoom_in_v1 if available so Layer C can inject ambient motion onto bare frozen beats
+    available_smooth = skills_dir / "smooth_zoom_in_v1" / "skill.json"
+    smooth_dict: dict[str, Any] | None = None
+    if available_smooth.is_file():
+        smooth_dict = json.loads(available_smooth.read_text(encoding="utf-8"))
+
+    reports = [evaluate_beat_continuity(rendered_mp4, beat) for beat in timeline.get("beats", [])]
+    any_repaired = False
+    for beat, rep in zip(timeline.get("beats", []), reports):
+        if rep.passed:
+            continue
+        if smooth_dict is not None and "smooth_zoom_in_v1" not in embedded_skills:
+            embedded_skills["smooth_zoom_in_v1"] = smooth_dict
+        any_repaired = inject_continuity_repair_cues(beat, embedded_skills) or any_repaired
+
+    if any_repaired:
+        timeline["skills"] = embedded_skills
+        timeline_path.write_text(json.dumps(timeline, indent=2), encoding="utf-8")
+        if rerender_fn is not None:
+            rerender_fn()
+            return [evaluate_beat_continuity(rendered_mp4, beat) for beat in timeline.get("beats", [])]
+    return reports
+
+
 audit_and_refine_rendered_skills = audit_rendered_skills

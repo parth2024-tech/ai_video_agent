@@ -1,6 +1,7 @@
 import React from "react";
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import type { Beat } from "../../schema/timeline";
+import { computeAmbientMotion } from "./microCuePhysics";
 import {
   contrastInkOn,
   resolveStyleTheme,
@@ -11,33 +12,41 @@ import {
 type EditorialHookShotProps = {
   beat: Beat;
   beatElapsedSec: number;
+  beatDurationSec?: number;
   theme?: ResolvedStyleTheme;
 };
 
 /**
- * Non-laptop Shot Primitive 1: Full-screen kinetic editorial hook.
- * Harmonizes with the active VideoStyleSpec palette (dark studio, warm paper, or clean light).
+ * Non-laptop Shot Primitive 1: Full-screen vertical kinetic editorial hook (~60% frame height).
  */
 export const EditorialHookShot: React.FC<EditorialHookShotProps> = ({
   beat,
   beatElapsedSec,
+  beatDurationSec,
   theme: propTheme,
 }) => {
   const theme = propTheme ?? resolveStyleTheme(null);
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
+  const currentMs = (frame / fps) * 1000;
   const beatStartFrame = Math.round((beat.start_ms / 1000) * fps);
   const localFrame = Math.max(0, frame - beatStartFrame);
+  const isBeatOpening = currentMs <= beat.start_ms + 80;
 
   const cardSpring = spring({
     frame: localFrame,
     fps,
     config: { damping: 18, stiffness: 170 },
   });
-  const scale = interpolate(cardSpring, [0, 1], [0.95, 1]);
-  const opacity = interpolate(cardSpring, [0, 1], [0, 1]);
+  const scale = isBeatOpening ? 1 : interpolate(cardSpring, [0, 1], [0.96, 1]);
+  const opacity = isBeatOpening ? 1 : interpolate(cardSpring, [0, 1], [0.75, 1]);
+  const beatSpanSec = beatDurationSec ?? Math.max(1.2, (beat.end_ms - beat.start_ms) / 1000);
+  const ambient = computeAmbientMotion(beatElapsedSec, beatSpanSec);
 
   const cmd = beat.screen.command;
+  const beatSpanSec2 = beatSpanSec;
+  const continuousProgressPct = Math.min(100, Math.max(8, Math.round((beatElapsedSec / beatSpanSec2) * 100)));
+  const activeTileIdx = Math.floor((beatElapsedSec / beatSpanSec2) * Math.max(1, Math.min(4, beat.screen.lines.length)));
   const typeDuration = 0.7;
   const typedCount = Math.min(
     cmd.length,
@@ -47,14 +56,10 @@ export const EditorialHookShot: React.FC<EditorialHookShotProps> = ({
   const executed = beatElapsedSec >= 0.88;
   const execElapsed = Math.max(0, beatElapsedSec - 0.88);
   const cursorOn = Math.floor(beatElapsedSec * 3.5) % 2 === 0;
-  const beatSpanSec = Math.max(1.2, (beat.end_ms - beat.start_ms) / 1000);
-  const continuousProgressPct = Math.min(100, Math.max(8, Math.round((beatElapsedSec / beatSpanSec) * 100)));
-  const activeTileIdx = Math.floor((beatElapsedSec / beatSpanSec) * Math.max(1, Math.min(4, beat.screen.lines.length)));
-
   return (
     <div
       data-stage-roi="true"
-      className="relative flex w-full flex-col justify-center overflow-hidden rounded-2xl border p-8"
+      className="relative flex h-[1080px] w-full flex-col justify-between overflow-hidden rounded-3xl border p-8"
       style={{
         opacity,
         transform: `scale(${scale})`,
@@ -65,6 +70,12 @@ export const EditorialHookShot: React.FC<EditorialHookShotProps> = ({
           : `0 24px 80px -20px ${beat.accent_color}30`,
       }}
     >
+      <div
+        className="flex h-full w-full flex-col justify-between"
+        style={{
+          transform: `translate(${ambient.driftX}px, ${ambient.driftY}px) scale(${ambient.pushScale})`,
+        }}
+      >
       {/* Subtle geometric studio grid */}
       <div
         className="pointer-events-none absolute inset-0 opacity-20"
@@ -192,6 +203,7 @@ export const EditorialHookShot: React.FC<EditorialHookShotProps> = ({
             backgroundColor: beat.accent_color,
           }}
         />
+      </div>
       </div>
     </div>
   );

@@ -19,6 +19,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from v2.pipeline.align_whisperx import WhisperXAligner
 from v2.pipeline.cache import StageCache, hash_directory_manifest, sha256_file, sha256_json
+from v2.pipeline.cue_binder import bind_micro_cues_to_words
 from v2.pipeline.director_agent import generate_grounded_script_plan
 from v2.pipeline.repo_ingestor import RepoFacts, ingest_repo
 from v2.pipeline.script_planner import ScriptPlan, apply_style_to_script_plan, build_script_plan
@@ -31,7 +32,10 @@ from v2.pipeline.sfx_mixer import (
     mix_master_audio,
 )
 from v2.pipeline.tts_kokoro import KokoroSynthesizer, SynthesizedBeat
-from v2.pipeline.visual_skill_critic import audit_and_refine_rendered_skills
+from v2.pipeline.visual_skill_critic import (
+    audit_and_refine_rendered_skills,
+    audit_dead_frames_across_timeline,
+)
 from v2.schema.timeline_model import VideoTimelineV2
 from v2.skills_compiler.skill_retriever import load_compiled_skills, skill_duration_ms
 from v2.skills_compiler.style_retriever import select_style_for_topic
@@ -71,6 +75,11 @@ def build_timeline_dict(
         }
         if b.notification is not None:
             beat_dict["notification"] = b.notification.model_dump()
+        beat_dict["show_callout"] = bool(getattr(b, "show_callout", True))
+        raw_cues = getattr(b, "micro_cues", None) or []
+        beat_dict["micro_cues"] = [
+            c.model_dump() if hasattr(c, "model_dump") else dict(c) for c in raw_cues
+        ]
         skill_id = getattr(b, "skill_id", None)
         if skill_id and skills_by_id and skill_id in skills_by_id:
             beat_dict["skill_id"] = skill_id
@@ -86,10 +95,10 @@ def build_timeline_dict(
         "height": 1920,
         "duration_ms": int(duration_ms),
         "safe_zone": {
-            "top": 180,
-            "bottom": 1480,
-            "left": 48,
-            "right": 920,
+            "top": 140,
+            "bottom": 1760,
+            "left": 54,
+            "right": 1026,
         },
         "beats": beats_out,
         "words": words,
@@ -272,6 +281,9 @@ def run_v2_pipeline(
     wpm = len(words) / (duration_ms / 60000.0)
     print(f"    -> {len(words)} words across {duration_ms / 1000:.2f}s ({wpm:.1f} WPM).")
 
+    # Step 3: Bind Director micro_cues[] anchor words to WhisperX timestamps (>=550ms spacing)
+    bind_micro_cues_to_words(beats_synth, words)
+
     # Phase 3: Enforce post-alignment beat duration fit cleanly (graceful fallback -> static framing)
     skills_by_id = load_compiled_skills()
     for sb in beats_synth:
@@ -379,8 +391,17 @@ def run_v2_pipeline(
         )
 
     _run_remotion_render()
+    print("👁️  [6/6] Running Dead-Frame Continuity + Phase 4 Before/After Visual Critic...")
+    dead_reports = audit_dead_frames_across_timeline(
+        timeline_path=timeline_path,
+        rendered_mp4=out_mp4,
+        rerender_fn=_run_remotion_render,
+    )
+    for dr in dead_reports:
+        print(
+            f"    -> Continuity Beat {dr.beat_id}: frozen={dr.frozen_windows}/{dr.windows_checked} ({dr.frozen_fraction*100:.0f}%), streak={dr.max_consecutive_frozen}, pass={dr.passed}"
+        )
     if any(b.get("skill_id") for b in timeline.get("beats", [])):
-        print("👁️  [6/6] Running Phase 4 Before/After Visual Skill Critic (Layer A Trajectory + Layer B VLM + Layer C Scoped Override)...")
         audits = audit_and_refine_rendered_skills(
             timeline_path=timeline_path,
             rendered_mp4=out_mp4,

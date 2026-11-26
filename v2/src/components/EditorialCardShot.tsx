@@ -1,6 +1,7 @@
 import React from "react";
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import type { Beat } from "../../schema/timeline";
+import { computeAmbientMotion } from "./microCuePhysics";
 import {
   contrastInkOn,
   resolveCardChrome,
@@ -12,39 +13,43 @@ import {
 type EditorialCardShotProps = {
   beat: Beat;
   beatElapsedSec: number;
+  beatDurationSec?: number;
   theme?: ResolvedStyleTheme;
 };
 
 /**
- * Editorial / Documentary explainer card primitive (Vox / Johnny Harris paper aesthetic).
- * Displays a crisp narrative headline card with animated marker swipe and staggered evidence rails.
+ * Tall 9:16 Editorial / Documentary explainer card primitive (Vox / Johnny Harris paper aesthetic).
  */
 export const EditorialCardShot: React.FC<EditorialCardShotProps> = ({
   beat,
   beatElapsedSec,
+  beatDurationSec = 4.0,
   theme: propTheme,
 }) => {
   const theme = propTheme ?? resolveStyleTheme(null);
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
+  const currentMs = (frame / fps) * 1000;
   const beatStartFrame = Math.round((beat.start_ms / 1000) * fps);
   const localFrame = Math.max(0, frame - beatStartFrame);
+  const isBeatOpening = currentMs <= beat.start_ms + 80;
+  const ambient = computeAmbientMotion(beatElapsedSec, beatDurationSec);
 
   const cardSpring = spring({
     frame: localFrame,
     fps,
     config: { damping: 20, stiffness: 165 },
   });
-  const opacity = interpolate(cardSpring, [0, 1], [0, 1]);
-  const translateY = interpolate(cardSpring, [0, 1], [18, 0]);
+  const opacity = isBeatOpening ? 1 : interpolate(cardSpring, [0, 1], [0.75, 1]);
+  const translateY = isBeatOpening ? 0 : interpolate(cardSpring, [0, 1], [14, 0]);
   const markerPct = interpolate(
     spring({
-      frame: Math.max(0, localFrame - Math.round(fps * 0.25)),
+      frame: isBeatOpening ? 999 : Math.max(0, localFrame - Math.round(fps * 0.2)),
       fps,
       config: { damping: 22, stiffness: 140 },
     }),
     [0, 1],
-    [0, 100],
+    [32, 100],
   );
 
   const headline = beat.screen.subtitle || beat.screen.command;
@@ -55,13 +60,19 @@ export const EditorialCardShot: React.FC<EditorialCardShotProps> = ({
   return (
     <div
       data-stage-roi="true"
-      className="relative flex w-full flex-col gap-5 overflow-hidden rounded-xl p-7"
+      className="relative flex h-[1080px] w-full flex-col justify-between overflow-hidden rounded-3xl p-8"
       style={{
         ...cardChrome,
         opacity,
         transform: `translateY(${translateY}px)`,
       }}
     >
+      <div
+        className="flex h-full w-full flex-col justify-between gap-6"
+        style={{
+          transform: `translate(${ambient.driftX}px, ${ambient.driftY}px) scale(${ambient.pushScale})`,
+        }}
+      >
       {/* Issue / chapter bar */}
       <div
         className="flex items-center justify-between gap-4 border-b pb-4"
@@ -106,9 +117,10 @@ export const EditorialCardShot: React.FC<EditorialCardShotProps> = ({
       </div>
 
       {/* Main editorial thesis callout with animated highlighter swipe */}
-      <div className="relative py-1">
+      <div className="relative py-2">
         <div
-          className="text-[28px] leading-[1.22] font-bold tracking-tight"
+          data-overflow-check="true"
+          className="text-[42px] leading-[1.16] font-extrabold tracking-tight"
           style={{
             fontFamily: theme.headingFontFamily,
             color: theme.textPrimaryHex,
@@ -117,7 +129,7 @@ export const EditorialCardShot: React.FC<EditorialCardShotProps> = ({
           {headline}
         </div>
         <div
-          className="mt-3 h-[5px] rounded-sm"
+          className="mt-4 h-[6px] rounded-sm"
           style={{
             width: `${markerPct}%`,
             backgroundColor: badgeColor,
@@ -126,20 +138,20 @@ export const EditorialCardShot: React.FC<EditorialCardShotProps> = ({
       </div>
 
       {/* Staggered evidence rows */}
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-1 flex-col justify-between gap-4">
         {beat.screen.lines.slice(0, 3).map((line, idx) => {
-          const delay = 0.25 + idx * 0.22;
+          const delay = 0.2 + idx * 0.22;
           const reveal = Math.min(1, Math.max(0, (beatElapsedSec - delay) / 0.28));
           const railColor = toneColorForSurface(line.tone, theme.isLightSurface);
           return (
             <div
               key={`${line.label}-${idx}`}
-              className="flex items-start justify-between gap-4 rounded-lg border px-4 py-3.5"
+              className="flex flex-1 items-center justify-between gap-4 rounded-2xl border px-6 py-5"
               style={{
-                opacity: 0.2 + 0.8 * reveal,
-                transform: `translateX(${(1 - reveal) * 14}px)`,
+                opacity: idx === 0 ? 1 : 0.3 + 0.7 * reveal,
+                transform: `translateY(${(1 - reveal) * 10}px)`,
                 borderColor: theme.surfaceBorderHex,
-                borderLeftWidth: "5px",
+                borderLeftWidth: "6px",
                 borderLeftColor: railColor,
                 backgroundColor: theme.isLightSurface
                   ? "rgba(15, 23, 42, 0.03)"
@@ -148,20 +160,21 @@ export const EditorialCardShot: React.FC<EditorialCardShotProps> = ({
             >
               <div className="min-w-0 flex-1">
                 <div
-                  className="font-mono text-[15px] font-extrabold tracking-wider uppercase"
+                  className="font-mono text-[16px] font-extrabold tracking-wider uppercase"
                   style={{ color: railColor }}
                 >
                   {line.label}
                 </div>
                 <div
-                  className="mt-0.5 text-[20px] leading-snug font-semibold"
+                  data-overflow-check="true"
+                  className="mt-1 text-[28px] leading-snug font-bold"
                   style={{ color: theme.textPrimaryHex }}
                 >
                   {line.detail}
                 </div>
               </div>
               <span
-                className="mt-1 shrink-0 font-mono text-[14px] font-bold"
+                className="shrink-0 font-mono text-[18px] font-bold"
                 style={{ color: theme.textMutedHex }}
               >
                 0{idx + 1}
@@ -169,6 +182,7 @@ export const EditorialCardShot: React.FC<EditorialCardShotProps> = ({
             </div>
           );
         })}
+      </div>
       </div>
     </div>
   );

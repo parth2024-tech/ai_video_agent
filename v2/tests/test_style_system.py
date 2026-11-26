@@ -15,7 +15,10 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from v2.pipeline.pronunciation import normalize_for_tts
+import numpy as np
+
+from v2.pipeline.cue_binder import bind_micro_cues_to_words
+from v2.pipeline.pronunciation import normalize_for_tts, normalize_identifier_for_speech
 from v2.pipeline.repo_ingestor import RepoFacts
 from v2.pipeline.run_v2 import build_timeline_dict
 from v2.pipeline.script_critic import evaluate_script_plan
@@ -28,8 +31,13 @@ from v2.pipeline.script_planner import (
     apply_style_to_script_plan,
 )
 from v2.pipeline.tts_kokoro import SynthesizedBeat
-from v2.schema.timeline_model import VideoTimelineV2
+from v2.pipeline.visual_skill_critic import (
+    evaluate_dead_frame_continuity_frames,
+    inject_continuity_repair_cues,
+)
+from v2.schema.timeline_model import MicroCue, VideoTimelineV2
 from v2.skills_compiler.deconstructor import deconstruct_style_tutorial
+from v2.skills_compiler.style_schema import relative_luminance
 from v2.skills_compiler.style_retriever import (
     builtin_design_archetypes,
     load_compiled_styles,
@@ -187,9 +195,9 @@ class TestMultiStyleSystem(unittest.TestCase):
                         metric_value=mv,
                         progress_pct=100,
                         lines=[
-                            ScreenLineSpec(label="MODE", detail=f"Rust SIMD stream {tag}", tone="cyan"),
-                            ScreenLineSpec(label="RULE", detail=f"Respects ignore rules {tag}", tone="emerald"),
-                            ScreenLineSpec(label="OUT", detail=f"Verified UTF8 match {tag}", tone="amber"),
+                            ScreenLineSpec(label="Engine", detail=f"SIMD scan stream {tag}", tone="cyan"),
+                            ScreenLineSpec(label="Ignore", detail=f"Skips gitignore paths {tag}", tone="emerald"),
+                            ScreenLineSpec(label="Output", detail=f"Verified UTF8 match {tag}", tone="amber"),
                         ],
                     ),
                 )
@@ -345,3 +353,159 @@ class TestMultiStyleSystem(unittest.TestCase):
         bad_plan = ScriptPlan(topic="ripgrep", product_name="ripgrep", beats=monotonous_beats)
         res = evaluate_script_plan(bad_plan, facts, style=editorial)
         self.assertTrue(any("Anti-monotony" in v for v in res.violations), res.violations)
+
+    def test_bright_theme_luminance_and_brand_pronunciation(self) -> None:
+        archetypes = builtin_design_archetypes()
+        for sid in ("mobile_glass_frame", "editorial_kinetic", "neo_brutalist_pop", "bento_data_motion"):
+            lum = relative_luminance(archetypes[sid].background_hex)
+            self.assertGreaterEqual(lum, 0.72, f"{sid} background luminance {lum:.3f} must be >= 0.72")
+        self.assertLessEqual(relative_luminance(archetypes["dev_macbook_3d"].background_hex), 0.18)
+
+        spoken_brand = normalize_for_tts("paisakit-hub simplifies UPI tracking daily.")
+        self.assertIn("paisa kit", spoken_brand.lower())
+        self.assertNotIn("hub", spoken_brand.lower())
+        self.assertEqual(normalize_identifier_for_speech("MyBudgetApp-repo"), "My Budget App")
+
+    def test_non_dev_critic_stack_cap_dev_label_ban_and_anti_duplication(self) -> None:
+        mobile_style = builtin_design_archetypes()["mobile_glass_frame"]
+        facts = RepoFacts(
+            source_url="https://github.com/parth2024-tech/paisakit-hub",
+            owner="parth2024-tech",
+            repo_name="paisakit-hub",
+            tagline="Personal finance learning app",
+            stars=5,
+            stars_display="5",
+            license="MIT",
+            primary_language="TypeScript",
+            languages=["TypeScript"],
+            binary_names=["paisakit-hub"],
+            cli_commands=["npm run dev"],
+            benchmarks_and_numbers=[],
+            verified_numbers=["5"],
+            key_features=["UPI tracking", "CIBIL roadmap", "Tax basics"],
+            readme_excerpt="UPI tracking, CIBIL roadmap, Tax basics for everyday budgets",
+            facts_sha256="pks1",
+        )
+        beats = []
+        tags = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta"]
+        shots = ["mobile_device", "bento_metrics", "card_stack", "hero_metric", "kinetic_statement", "mobile_device"]
+        for idx in range(1, 7):
+            tag = tags[idx - 1]
+            dt = (
+                "Stop losing control of daily spending right now."
+                if idx == 1
+                else "Track every TypeScript React UPI payment cleanly while learning CIBIL habits without jargon."
+                if idx < 6
+                else "Try Paisa Kit today to master UPI spending and build your CIBIL score fast."
+            )
+            hl = "daily spending" if idx == 1 else ("UPI" if idx < 6 else "Try Paisa Kit")
+            beats.append(
+                BeatPlan(
+                    id=idx,
+                    eyebrow=f"0{idx} / FINANCE",
+                    shot_type=shots[idx - 1],  # type: ignore[arg-type]
+                    display_text=dt,
+                    spoken_text=normalize_for_tts(dt),
+                    highlight_phrase=hl,
+                    camera_mode="HERO_ISOMETRIC",
+                    accent_color="#0284C7",
+                    notification=NotificationSpec(title="Tip", body=f"Step {tag} ready"),
+                    screen=ScreenSpec(
+                        window_title="Paisa Kit",
+                        mode="terminal_remotes",
+                        command="npm run dev",
+                        subtitle="UPI Guide",
+                        metric_value="MIT",
+                        lines=(
+                            [
+                                ScreenLineSpec(label="MODE", detail="UPI payment cleanly while learning", tone="cyan"),
+                                ScreenLineSpec(label="RULE", detail="Learning CIBIL habits without jargon", tone="emerald"),
+                            ]
+                            if idx == 2
+                            else [
+                                ScreenLineSpec(label="T1", detail=f"Track daily {tag} check", tone="cyan"),
+                                ScreenLineSpec(label="T2", detail=f"Budget {tag} score rule", tone="emerald"),
+                            ]
+                            if idx != 3
+                            else [
+                                ScreenLineSpec(label="T1", detail="UPI payment cleanly while learning CIBIL habits without jargon", tone="cyan"),
+                            ]
+                        ),
+                    ),
+                )
+            )
+        plan = ScriptPlan(topic="paisakit", product_name="paisakit-hub", beats=beats, style=None)
+        res = evaluate_script_plan(plan, facts, style=mobile_style)
+        self.assertTrue(any("Stack-word spam" in v for v in res.violations), res.violations)
+        self.assertTrue(any("banned developer/slide tag" in v for v in res.violations), res.violations)
+        self.assertTrue(any("anti_duplication" in v for v in res.violations), res.violations)
+
+    def test_cue_binder_spacing_fallback_and_caption_masked_dead_frame_critic(self) -> None:
+        beat = BeatPlan(
+            id=1,
+            eyebrow="01 / CUE",
+            shot_type="mobile_device",
+            display_text="Track UPI spending fast while keeping tax rules simple.",
+            spoken_text="Track U-P-I spending fast while keeping tax rules simple.",
+            highlight_phrase="UPI spending",
+            camera_mode="HERO_ISOMETRIC",
+            accent_color="#0284C7",
+            screen=ScreenSpec(
+                window_title="Paisa Kit",
+                mode="terminal_remotes",
+                command="npm run dev",
+                lines=[
+                    ScreenLineSpec(label="UPI", detail="Daily spend cap", tone="cyan"),
+                    ScreenLineSpec(label="TAX", detail="Simple slabs guide", tone="emerald"),
+                ],
+            ),
+            micro_cues=[
+                MicroCue(anchor_word="UPI", action="tap_ripple", target_index=0, sfx_hint="soft_tap"),
+                MicroCue(anchor_word="spending", action="scroll_to_item", target_index=1, sfx_hint="none"),
+            ],
+        )
+        sb = SynthesizedBeat(
+            beat=beat,
+            wav_path=Path("/tmp/cue.wav"),
+            audio_24k=np.zeros(10, dtype="float32"),
+            start_ms=0,
+            end_ms=3200,
+            speech_end_ms=3000,
+        )
+        words = [
+            {"word": "Track", "start_ms": 100, "end_ms": 300, "beat_id": 1, "emphasis": False},
+            {"word": "UPI", "start_ms": 350, "end_ms": 580, "beat_id": 1, "emphasis": True},
+            {"word": "spending", "start_ms": 600, "end_ms": 820, "beat_id": 1, "emphasis": True},
+        ]
+        bind_micro_cues_to_words([sb], words)
+        self.assertGreaterEqual(len(sb.beat.micro_cues), 2)
+        cues = sb.beat.micro_cues
+        for i in range(1, len(cues)):
+            self.assertGreaterEqual(int(cues[i].cue_ms or 0) - int(cues[i - 1].cue_ms or 0), 550)
+
+        # Gate 2: top 18% caption changes wildly while bottom 82% stage stays completely frozen -> REJECTED!
+        frozen_frames = []
+        for k in range(6):
+            frame = np.full((320, 180, 3), 24, dtype=np.uint8)
+            frame[0:52, 10:170, :] = (k * 45) % 255  # changes strictly inside top 18% caption zone
+            frozen_frames.append(frame)
+        frozen_rep = evaluate_dead_frame_continuity_frames(1, frozen_frames, caption_mask_ratio=0.18)
+        self.assertFalse(frozen_rep.passed)
+        self.assertGreaterEqual(frozen_rep.max_consecutive_frozen, 3)
+
+        # Moving lower stage across windows -> PASSED!
+        moving_frames = []
+        for k in range(6):
+            frame = np.full((320, 180, 3), 24, dtype=np.uint8)
+            x0 = 20 + k * 14
+            frame[120:220, x0 : x0 + 60, :] = 220
+            moving_frames.append(frame)
+        moving_rep = evaluate_dead_frame_continuity_frames(1, moving_frames, caption_mask_ratio=0.18)
+        self.assertTrue(moving_rep.passed)
+
+        # Layer C repair injects 3 spaced cues + smooth_zoom_in_v1
+        beat_dict = {"id": 1, "start_ms": 0, "end_ms": 4000, "shot_type": "bento_metrics"}
+        skills_map = {"smooth_zoom_in_v1": {"transforms": [{"delay_ms": 0, "duration_ms": 2000}]}}
+        inject_continuity_repair_cues(beat_dict, skills_map)
+        self.assertEqual(len(beat_dict["micro_cues"]), 3)
+        self.assertEqual(beat_dict["skill_id"], "smooth_zoom_in_v1")

@@ -110,11 +110,12 @@ def generate_sfx_events(
         if idx > 0:
             events.append({"type": "whoosh_in", "at_ms": int(item.start_ms), "gain_db": -12.0})
 
-        # Typing cluster at start of beat terminal command
-        for k in range(3):
-            tap_ms = item.start_ms + 75 + k * 68
-            if tap_ms < item.end_ms - 80:
-                events.append({"type": "keystroke", "at_ms": int(tap_ms), "gain_db": -14.0})
+        # Typing cluster ONLY on terminal/CLI/flow stages (not consumer mobile/card/metric stages)
+        if beat.shot_type in ("laptop_3d", "kinetic_hook", "flow_diagram"):
+            for k in range(3):
+                tap_ms = item.start_ms + 75 + k * 68
+                if tap_ms < item.end_ms - 80:
+                    events.append({"type": "keystroke", "at_ms": int(tap_ms), "gain_db": -14.0})
 
         # UI pop on first emphasis word in this beat
         emph = next(
@@ -124,8 +125,25 @@ def generate_sfx_events(
         if emph is not None:
             events.append({"type": "ui_pop", "at_ms": int(emph["start_ms"]), "gain_db": -11.0})
 
-        # Notification chime when NotificationCard springs in (~200 ms into beat)
-        if beat.notification is not None:
+        # Word-synced micro-cue SFX (-18..-22 dB soft tap / pop / tick, deduplicated >=250ms)
+        cue_hint_map = {"soft_tap": "keystroke", "ui_pop": "ui_pop", "tick": "success_tick"}
+        existing_transition_times = [int(e["at_ms"]) for e in events if e["type"] == "whoosh_in"]
+        beat_micro_cues = getattr(beat, "micro_cues", None) or []
+        for cue in beat_micro_cues:
+            hint = getattr(cue, "sfx_hint", None) or (cue.get("sfx_hint") if isinstance(cue, dict) else "none")
+            cue_ms = getattr(cue, "cue_ms", None) if not isinstance(cue, dict) else cue.get("cue_ms")
+            sfx_kind = cue_hint_map.get(str(hint))
+            if not sfx_kind or cue_ms is None:
+                continue
+            target_ms = int(cue_ms)
+            if any(abs(t - target_ms) <= 250 for t in existing_transition_times):
+                continue
+            if any(e["type"] == sfx_kind and abs(int(e["at_ms"]) - target_ms) <= 250 for e in events):
+                continue
+            events.append({"type": sfx_kind, "at_ms": target_ms, "gain_db": -19.5})
+
+        # Notification chime only when NotificationCard is actually shown (~200 ms into beat)
+        if beat.notification is not None and getattr(beat, "show_callout", True):
             chime_ms = min(item.end_ms - 120, item.start_ms + 200)
             events.append({"type": "notify_chime", "at_ms": int(chime_ms), "gain_db": -13.0})
 

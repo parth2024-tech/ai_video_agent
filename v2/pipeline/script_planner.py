@@ -5,8 +5,9 @@ from __future__ import annotations
 from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
+from v2.pipeline.cue_binder import default_cues_for_beat
 from v2.pipeline.pronunciation import normalize_for_tts
-from v2.schema.timeline_model import VideoStyleSpec
+from v2.schema.timeline_model import MicroCue, VideoStyleSpec
 from v2.skills_compiler.style_schema import VideoStyleProfile
 
 
@@ -19,6 +20,9 @@ ShotType = Literal[
     "editorial_card",
     "bento_metrics",
     "split_compare",
+    "card_stack",
+    "hero_metric",
+    "kinetic_statement",
 ]
 ScreenMode = Literal[
     "terminal_remotes",
@@ -90,6 +94,8 @@ class BeatPlan(BaseModel):
     notification: Optional[NotificationSpec] = None
     screen: ScreenSpec
     skill_id: Optional[str] = Field(default=None, pattern=r"^[a-z][a-z0-9_]{2,63}$")
+    micro_cues: list[MicroCue] = Field(default_factory=list)
+    show_callout: bool = Field(default=True)
 
 
 class ScriptPlan(BaseModel):
@@ -121,6 +127,13 @@ def apply_style_to_script_plan(
                 non_laptop = [s for s in shot_cycle if s != "laptop_3d"]
                 if non_laptop:
                     beat.shot_type = non_laptop[idx % len(non_laptop)]  # type: ignore[assignment]
+            full_bleed = {"mobile_device", "card_stack", "hero_metric", "kinetic_statement", "bento_metrics"}
+            beat.show_callout = (
+                style.callout_skin != "none"
+                and (beat.shot_type not in full_bleed or idx == len(updated.beats) - 1)
+            )
+        if not beat.micro_cues:
+            beat.micro_cues = default_cues_for_beat(beat.shot_type, beat.display_text)
         if available_skill_ids and beat.skill_id is None:
             # Restraint: apply at most on 2 spaced non-opening beats when no explicit skill was set
             if idx in (1, 4):

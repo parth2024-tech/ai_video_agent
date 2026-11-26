@@ -9,6 +9,7 @@ _PRONUNCIATION_RULES: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bRclone\b"), "R-clone"),
     (re.compile(r"\brclone\b"), "R-clone"),
     (re.compile(r"\bripgrep\b", re.IGNORECASE), "rip-grep"),
+    (re.compile(r"\bpaisakit\b", re.IGNORECASE), "paisa kit"),
     (re.compile(r"\bXSalsa20\b"), "X-Salsa 20"),
     (re.compile(r"\bPoly1305\b"), "Poly 13-05"),
     (re.compile(r"\bNaCl\b"), "Nackle"),
@@ -65,13 +66,63 @@ _DOTFILE_MAP = {
 _UPPERCASE_LONG_FLAGS = {"json", "toml", "yaml", "xml", "csv", "html", "http", "url", "cpu", "cli"}
 
 
+_NATURAL_CAMEL_TOKENS = {
+    "NaCl",
+    "SecretBox",
+    "XSalsa20",
+    "Poly1305",
+    "TypeScript",
+    "JavaScript",
+    "YouTube",
+    "GitHub",
+    "macOS",
+    "iOS",
+    "LinkedIn",
+    "DevTools",
+    "WebGL",
+}
+
+
+def normalize_identifier_for_speech(text: str) -> str:
+    """Split hyphenated/camelCase repo identifiers and strip -hub/-app/-repo suffixes for natural TTS."""
+    protected_tokens: list[tuple[str, str]] = []
+
+    def _stash(match: re.Match[str]) -> str:
+        tok = f"\x01ID{len(protected_tokens)}\x01"
+        protected_tokens.append((tok, match.group(0)))
+        return tok
+
+    # Preserve internal \x01PH...\x01 placeholders and known compound nouns (NaCl, SecretBox, TypeScript)
+    cleaned = re.sub(r"\x01PH\d+\x01", _stash, text)
+    if _NATURAL_CAMEL_TOKENS:
+        pat = r"\b(?:" + "|".join(re.escape(w) for w in sorted(_NATURAL_CAMEL_TOKENS, key=len, reverse=True)) + r")\b"
+        cleaned = re.sub(pat, _stash, cleaned)
+
+    # Drop repo packaging suffixes like paisakit-hub -> paisakit, my-app -> my
+    cleaned = re.sub(
+        r"\b([A-Za-z0-9]{2,}(?:[-_][A-Za-z0-9]+)*)[-_](?:hub|app|repo|web|ui)\b",
+        r"\1",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    # Split camelCase boundaries (PaisaKit -> Paisa Kit) without touching all-caps acronyms
+    cleaned = re.sub(r"(?<=[a-z])(?=[A-Z][a-z])", " ", cleaned)
+    # Replace underscores & lowercase multi-word hyphens with spaces
+    cleaned = re.sub(r"(?<=[A-Za-z0-9])_(?=[A-Za-z0-9])", " ", cleaned)
+    cleaned = re.sub(r"(?<=[a-z]{2})-(?=[a-z]{2})", " ", cleaned)
+
+    for tok, original in protected_tokens:
+        cleaned = cleaned.replace(tok, original)
+    return cleaned
+
+
 def normalize_for_tts(display_text: str) -> str:
     """Convert metrics, CLI flags, dotfiles, and tech acronyms into clean spoken phonetics."""
     spoken = display_text
     protected: list[tuple[str, str]] = []
 
     def _protect(rendered: str) -> str:
-        token = f"__PHONETIC_{len(protected)}__"
+        token = f"\x01PH{len(protected)}\x01"
         protected.append((token, rendered))
         return token
 
@@ -134,7 +185,8 @@ def normalize_for_tts(display_text: str) -> str:
     spoken = re.sub(r"\b(\d+(?:\.\d+)?)[kK]\b", r"\1 thousand", spoken)
     spoken = re.sub(r"\b(\d+(?:\.\d+)?)x\b", r"\1 times", spoken)
 
-    # 5. Apply brand & tech acronym rules
+    # 5. Normalize hyphenated/camelCase repo names & apply brand/acronym pronunciation rules
+    spoken = normalize_identifier_for_speech(spoken)
     for pattern, replacement in _PRONUNCIATION_RULES:
         spoken = pattern.sub(replacement, spoken)
 

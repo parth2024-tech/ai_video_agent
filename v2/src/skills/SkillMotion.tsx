@@ -11,6 +11,7 @@ export type SkillMotionProps = {
   skill: EditingSkill;
   triggerFrame?: number;
   stageMode?: boolean;
+  domCardMode?: boolean;
   children: React.ReactNode;
 };
 
@@ -22,12 +23,17 @@ export const SkillMotion: React.FC<SkillMotionProps> = ({
   skill,
   triggerFrame = 0,
   stageMode = false,
+  domCardMode = false,
   children,
 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const rawState = evaluateSkillMotion(skill, frame, fps, triggerFrame);
-  const state = stageMode ? clampStageMotionState(rawState) : rawState;
+  const state = domCardMode
+    ? clampStageMotionState(rawState, 0.93, 1.0, 4, -8, 12)
+    : stageMode
+      ? clampStageMotionState(rawState)
+      : rawState;
   const cues = resolveAudioSchedule(skill, fps, triggerFrame);
 
   const transformCss = [

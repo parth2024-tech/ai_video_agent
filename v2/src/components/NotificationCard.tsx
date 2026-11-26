@@ -23,6 +23,9 @@ export const NotificationCard: React.FC<NotificationCardProps> = ({
   theme: propTheme,
 }) => {
   const theme = propTheme ?? resolveStyleTheme(null);
+  if (theme.calloutSkin === "none" || beat.show_callout === false) {
+    return null;
+  }
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 

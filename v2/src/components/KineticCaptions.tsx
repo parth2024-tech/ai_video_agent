@@ -2,6 +2,11 @@ import React from "react";
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import type { Beat, WordTiming } from "../../schema/timeline";
 import {
+  buildCaptionBursts,
+  selectActiveBurst,
+  type TimedDisplayWord,
+} from "./captionChunks";
+import {
   contrastInkOn,
   hexLuminance,
   resolveStyleTheme,
@@ -16,9 +21,8 @@ type KineticCaptionsProps = {
 };
 
 /**
- * Word-exact kinetic typography inside the Instagram safe zone.
- * Adapts visual caption treatment (figma_box | marker_highlight | word_pop_block | minimal_underline)
- * to the active VideoStyleSpec while preserving WCAG contrast on both dark and light surfaces.
+ * Synchronized 2-4 word kinetic caption burst renderer inside the Top Caption Zone (y: 7%..18%).
+ * Preserves style-adaptive highlight treatments while preventing static 20-word paragraph walls.
  */
 export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
   beat,
@@ -31,58 +35,76 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
   const { fps } = useVideoConfig();
   const currentMs = (frame / fps) * 1000;
 
+  const beatWords = words.filter((w) => w.beat_id === beat.id);
+  const bursts = buildCaptionBursts(
+    beat.display_text,
+    beatWords,
+    beat.start_ms,
+    beat.end_ms,
+  );
+  const activeBurst = selectActiveBurst(bursts, currentMs);
+  const burstText = activeBurst ? activeBurst.text : beat.display_text;
+  const burstWords = activeBurst ? activeBurst.words : [];
+
+  const burstStartFrame = activeBurst
+    ? Math.max(
+        Math.round((beat.start_ms / 1000) * fps),
+        Math.round((activeBurst.start_ms / 1000) * fps),
+      )
+    : Math.round((beat.start_ms / 1000) * fps);
   const beatStartFrame = Math.round((beat.start_ms / 1000) * fps);
-  const localFrame = Math.max(0, frame - beatStartFrame);
+  // Start Frame 0 cleanly visible on Beat 1 opening frame (anti frame-0 black gate)
+  const isBeatOpening = currentMs <= beat.start_ms + 80;
+  const localBurstFrame = Math.max(0, frame - burstStartFrame);
 
   const entranceSpring = spring({
-    frame: localFrame,
+    frame: localBurstFrame,
     fps,
-    config: { damping: 18, stiffness: 180 },
+    config: { damping: 18, stiffness: 220 },
   });
 
-  const translateY = interpolate(entranceSpring, [0, 1], [14, 0]);
-  const opacity = interpolate(entranceSpring, [0, 1], [0, 1]);
+  const translateY = isBeatOpening
+    ? 0
+    : interpolate(entranceSpring, [0, 1], [10, 0]);
+  const opacity = isBeatOpening
+    ? 1
+    : interpolate(entranceSpring, [0, 1], [0.78, 1]);
 
-  // Split display_text cleanly preserving single word spaces (no orphan leading spaces or gap before punctuation)
+  // Match whole or partial highlight_phrase within the active 2-4 word burst
   const phrase = beat.highlight_phrase;
-  const phraseIdx = beat.display_text.toLowerCase().indexOf(phrase.toLowerCase());
-  const rawBefore =
-    phraseIdx >= 0 ? beat.display_text.slice(0, phraseIdx) : beat.display_text;
+  const phraseIdx = burstText.toLowerCase().indexOf(phrase.toLowerCase());
+  const rawBefore = phraseIdx >= 0 ? burstText.slice(0, phraseIdx) : burstText;
   const hasTrailingSpaceBefore = /\s+$/.test(rawBefore);
   const beforeText = rawBefore.replace(/\s+$/, "");
   const matchedPhrase =
-    phraseIdx >= 0
-      ? beat.display_text.slice(phraseIdx, phraseIdx + phrase.length)
-      : "";
+    phraseIdx >= 0 ? burstText.slice(phraseIdx, phraseIdx + phrase.length) : "";
   const afterText =
-    phraseIdx >= 0 ? beat.display_text.slice(phraseIdx + phrase.length) : "";
+    phraseIdx >= 0 ? burstText.slice(phraseIdx + phrase.length) : "";
   const punctMatch = afterText.match(/^([.,!?;:]+)(.*)$/s);
   const trailingPunct = punctMatch ? punctMatch[1] : "";
   const rawRest = punctMatch ? punctMatch[2] : afterText;
   const hasLeadingSpaceAfter = /^\s+/.test(rawRest);
   const restAfterText = rawRest.replace(/^\s+/, "");
 
-  const beatWords = words.filter((w) => w.beat_id === beat.id);
-
-  const firstHighlightWord = beatWords.find((w) =>
-    matchedPhrase.toLowerCase().includes(w.word.replace(/[.,!?]/g, "").toLowerCase()),
-  );
-  const boxTriggerFrame = firstHighlightWord
-    ? Math.round((firstHighlightWord.start_ms / 1000) * fps)
-    : beatStartFrame + Math.round(fps * 0.4);
-
   const boxSpring = spring({
-    frame: Math.max(0, frame - boxTriggerFrame),
+    frame: Math.max(0, frame - Math.max(beatStartFrame, burstStartFrame)),
     fps,
-    config: { damping: 14, stiffness: 210 },
+    config: { damping: 14, stiffness: 220 },
   });
-
-  const boxScale = interpolate(boxSpring, [0, 1], [0.92, 1]);
-  const underlineWidthPct = interpolate(boxSpring, [0, 1], [0, 100]);
+  const boxScale = interpolate(boxSpring, [0, 1], [0.94, 1]);
+  const underlineWidthPct = interpolate(boxSpring, [0, 1], [15, 100]);
 
   let wordCursor = 0;
-  const normalizeWord = (s: string) =>
-    s.replace(/[.,!?;:'"()[\]]/g, "").toLowerCase();
+
+  const findBurstWord = (rawToken: string): TimedDisplayWord | undefined => {
+    for (let i = wordCursor; i < burstWords.length; i++) {
+      if (burstWords[i].text === rawToken) {
+        wordCursor = i + 1;
+        return burstWords[i];
+      }
+    }
+    return burstWords.find((w) => w.text === rawToken);
+  };
 
   const renderTokenizedSegment = (
     segment: string,
@@ -95,24 +117,11 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
       if (/^\s+$/.test(token)) {
         return <React.Fragment key={`${keyPrefix}-sp-${idx}`}> </React.Fragment>;
       }
-      const cleanToken = normalizeWord(token);
-      let matchedIdx = -1;
-      for (let i = wordCursor; i < beatWords.length; i++) {
-        if (normalizeWord(beatWords[i].word) === cleanToken) {
-          matchedIdx = i;
-          break;
-        }
-      }
-      if (matchedIdx >= 0) {
-        wordCursor = matchedIdx + 1;
-      }
-      const timing =
-        matchedIdx >= 0
-          ? beatWords[matchedIdx]
-          : beatWords.find((w) => normalizeWord(w.word) === cleanToken);
+      const timing = findBurstWord(token);
       const isSpoken = timing ? currentMs >= timing.start_ms : true;
-      const isCurrent =
-        timing ? currentMs >= timing.start_ms && currentMs <= timing.end_ms : false;
+      const isCurrent = timing
+        ? currentMs >= timing.start_ms && currentMs <= timing.end_ms
+        : false;
 
       const isPopBlock = theme.captionStyle === "word_pop_block" && isCurrent;
       const activeTextColor = forceHighContrast
@@ -134,19 +143,19 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
           style={{
             color: activeTextColor,
             backgroundColor: isPopBlock ? beat.accent_color : undefined,
-            borderRadius: isPopBlock ? "6px" : undefined,
-            padding: isPopBlock ? "0px 6px" : undefined,
+            borderRadius: isPopBlock ? "8px" : undefined,
+            padding: isPopBlock ? "0px 8px" : undefined,
             display: "inline-block",
             transform: isCurrent
               ? isPopBlock
-                ? "translateY(-2px) scale(1.04)"
+                ? "translateY(-2px) scale(1.05)"
                 : "translateY(-2px)"
               : "translateY(0px)",
             textDecoration:
               isCurrent && theme.isLightSurface && !isPopBlock
                 ? `underline 3px ${beat.accent_color}`
                 : undefined,
-            textUnderlineOffset: "5px",
+            textUnderlineOffset: "6px",
           }}
         >
           {token}
@@ -325,9 +334,7 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
           />
         </span>
         {trailingPunct && (
-          <span style={{ color: theme.textPrimaryHex }}>
-            {trailingPunct}
-          </span>
+          <span style={{ color: theme.textPrimaryHex }}>{trailingPunct}</span>
         )}
       </span>
     );
@@ -337,20 +344,21 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
     <div
       data-safe-zone-check="true"
       data-caption-box="true"
+      data-caption-burst-index={activeBurst?.index ?? 0}
       className="w-full"
       style={{
         opacity,
         transform: `translateY(${translateY}px)`,
       }}
     >
-      {/* Narrative topic eyebrow */}
-      <div className="mb-3 flex items-center gap-2.5">
+      {/* Compact narrative eyebrow */}
+      <div className="mb-1.5 flex items-center gap-2">
         <span
           className="inline-block h-2.5 w-2.5 rounded-sm"
           style={{ backgroundColor: beat.accent_color }}
         />
         <span
-          className="font-mono text-[18px] font-semibold tracking-wider uppercase"
+          className="font-mono text-[15px] font-semibold tracking-wider uppercase"
           style={{ color: theme.textMutedHex }}
         >
           {beat.eyebrow}
@@ -358,10 +366,10 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
         </span>
       </div>
 
-      {/* Headline with style-aware font + natural spacing */}
+      {/* Punchy 2-4 word synchronized caption burst (max 2 lines) */}
       <h1
         data-overflow-check="true"
-        className="py-2 text-[46px] leading-[1.15] font-extrabold tracking-tight"
+        className="py-2.5 text-[50px] leading-[1.16] font-black tracking-tight"
         style={{
           fontFamily: theme.headingFontFamily,
           color: theme.textPrimaryHex,

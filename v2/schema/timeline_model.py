@@ -69,7 +69,31 @@ ShotTypeLiteral = Literal[
     "editorial_card",
     "bento_metrics",
     "split_compare",
+    "card_stack",
+    "hero_metric",
+    "kinetic_statement",
 ]
+
+
+MicroCueActionLiteral = Literal[
+    "tap_ripple",
+    "card_deal",
+    "tile_spotlight",
+    "gauge_sweep",
+    "scroll_to_item",
+    "badge_pop",
+    "highlight_sweep",
+]
+
+
+class MicroCue(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    anchor_word: str = Field(..., min_length=1, max_length=48)
+    action: MicroCueActionLiteral
+    target_index: int = Field(default=0, ge=0, le=8)
+    sfx_hint: Literal["soft_tap", "ui_pop", "tick", "none"] = "none"
+    cue_ms: Optional[int] = Field(default=None, ge=0)
 
 
 class VideoStyleSpec(BaseModel):
@@ -110,6 +134,7 @@ class VideoStyleSpec(BaseModel):
         "editorial_footnote",
         "brutalist_sticker",
         "glass_chip",
+        "none",
     ] = "notification_pill"
     transition_style: Literal[
         "spring_cut",
@@ -143,6 +168,8 @@ class Beat(BaseModel):
     notification: Optional[Notification] = None
     screen: Screen
     skill_id: Optional[str] = Field(default=None, pattern=r"^[a-z][a-z0-9_]{2,63}$")
+    micro_cues: list[MicroCue] = Field(default_factory=list)
+    show_callout: bool = Field(default=True)
 
 
 class WordTiming(BaseModel):

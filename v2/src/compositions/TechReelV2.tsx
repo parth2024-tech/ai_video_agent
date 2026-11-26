@@ -8,10 +8,13 @@ import {
 } from "remotion";
 import type { Timeline } from "../../schema/timeline";
 import { BentoMetricsShot } from "../components/BentoMetricsShot";
+import { CardStackStage } from "../components/CardStackStage";
 import { EditorialCardShot } from "../components/EditorialCardShot";
 import { EditorialHookShot } from "../components/EditorialHookShot";
 import { FlowDiagramShot } from "../components/FlowDiagramShot";
+import { HeroMetricStage } from "../components/HeroMetricStage";
 import { KineticCaptions } from "../components/KineticCaptions";
+import { KineticStatementStage } from "../components/KineticStatementStage";
 import { MacBookStage3D } from "../components/MacBookStage3D";
 import { MobileDeviceStage } from "../components/MobileDeviceStage";
 import { NotificationCard } from "../components/NotificationCard";
@@ -24,11 +27,17 @@ import { parseEditingSkill, type EditingSkill } from "../skills/skillSchema";
 const MaybeSkillMotion: React.FC<{
   skill: EditingSkill | null;
   triggerFrame: number;
+  domCardMode?: boolean;
   children: React.ReactNode;
-}> = ({ skill, triggerFrame, children }) =>
+}> = ({ skill, triggerFrame, domCardMode = false, children }) =>
   skill ? (
     <div className="flex h-full w-full items-center justify-center overflow-hidden">
-      <SkillMotion skill={skill} triggerFrame={triggerFrame} stageMode>
+      <SkillMotion
+        skill={skill}
+        triggerFrame={triggerFrame}
+        stageMode={!domCardMode}
+        domCardMode={domCardMode}
+      >
         {children}
       </SkillMotion>
     </div>
@@ -86,28 +95,30 @@ export const TechReelV2: React.FC<TechReelV2Props> = ({
         config: { damping: 18, stiffness: 220 },
       });
 
-  const stageOpacity = isFirstBeat ? 1 : interpolate(transitionSpring, [0, 1], [0.22, 1]);
-  let stageTransform = `scale(${isFirstBeat ? 1 : interpolate(transitionSpring, [0, 1], [0.965, 1])})`;
+  const stageOpacity = isFirstBeat ? 1 : interpolate(transitionSpring, [0, 1], [0.58, 1]);
+  let stageTransform = `scale(${isFirstBeat ? 1 : interpolate(transitionSpring, [0, 1], [0.97, 1])})`;
   let stageClipPath: string | undefined;
   let stageFilter: string | undefined;
 
   if (!isFirstBeat) {
     if (theme.transitionStyle === "slide_wipe") {
-      const dx = interpolate(transitionSpring, [0, 1], [54, 0]);
-      stageTransform = `translateX(${dx.toFixed(2)}px)`;
+      // Clip-path horizontal wipe prevents bounding-box x-overflow outside safe_zone during entrance
+      const insetRight = interpolate(transitionSpring, [0, 1], [16, 0]);
+      stageClipPath = `inset(0 ${insetRight.toFixed(1)}% 0 0 round 18px)`;
+      stageTransform = "scale(1)";
     } else if (theme.transitionStyle === "radial_mask") {
-      const pct = interpolate(transitionSpring, [0, 1], [28, 120]);
+      const pct = interpolate(transitionSpring, [0, 1], [52, 120]);
       stageClipPath = `circle(${pct.toFixed(1)}% at 50% 50%)`;
       stageTransform = "scale(1)";
     } else if (theme.transitionStyle === "cross_zoom_blur") {
-      const sc = interpolate(transitionSpring, [0, 1], [1.055, 1]);
-      const blur = interpolate(transitionSpring, [0, 1], [3.0, 0]);
+      const sc = interpolate(transitionSpring, [0, 1], [1.035, 1]);
+      const blur = interpolate(transitionSpring, [0, 1], [2.4, 0]);
       stageTransform = `scale(${sc.toFixed(4)})`;
       stageFilter = blur > 0.05 ? `blur(${blur.toFixed(2)}px)` : undefined;
     } else if (theme.transitionStyle === "card_shuffle") {
-      const dy = interpolate(transitionSpring, [0, 1], [26, 0]);
-      const deg = interpolate(transitionSpring, [0, 1], [-1.8, 0]);
-      stageTransform = `translateY(${dy.toFixed(2)}px) rotate(${deg.toFixed(2)}deg)`;
+      const dy = interpolate(transitionSpring, [0, 1], [28, 0]);
+      const sc = interpolate(transitionSpring, [0, 1], [0.975, 1]);
+      stageTransform = `translateY(${dy.toFixed(2)}px) scale(${sc.toFixed(4)})`;
     }
   }
 
@@ -154,6 +165,44 @@ export const TechReelV2: React.FC<TechReelV2Props> = ({
             }
           : undefined;
 
+  const beatDurationSec = beatDurationMs / 1000;
+  const showBottomAnchor =
+    activeBeat.show_callout !== false && theme.calloutSkin !== "none";
+
+  const renderNon3DStage = () => {
+    const stageProps = {
+      beat: activeBeat,
+      beatElapsedSec,
+      beatDurationSec,
+      theme,
+    };
+    switch (activeBeat.shot_type) {
+      case "kinetic_hook":
+        return <EditorialHookShot {...stageProps} />;
+      case "flow_diagram":
+        return <FlowDiagramShot {...stageProps} />;
+      case "mobile_device":
+        return <MobileDeviceStage {...stageProps} />;
+      case "editorial_card":
+        return <EditorialCardShot {...stageProps} />;
+      case "bento_metrics":
+        return <BentoMetricsShot {...stageProps} />;
+      case "split_compare":
+        return <SplitCompareShot {...stageProps} />;
+      case "card_stack":
+        return <CardStackStage {...stageProps} />;
+      case "hero_metric":
+        return <HeroMetricStage {...stageProps} />;
+      case "kinetic_statement":
+        return <KineticStatementStage {...stageProps} />;
+      default:
+        return null;
+    }
+  };
+  const non3DStageNode = activeBeat.shot_type !== "laptop_3d" ? renderNon3DStage() : null;
+  const meshCenterX = Math.round(20 + beatProgress * 18);
+  const meshCenterY = Math.round(70 - beatProgress * 16);
+
   return (
     <AbsoluteFill
       data-composition-root="true"
@@ -163,15 +212,15 @@ export const TechReelV2: React.FC<TechReelV2Props> = ({
         color: theme.textPrimaryHex,
       }}
     >
-      {/* Style-adaptive backdrop glow / mesh / editorial grid / dot matrix / paper grain */}
+      {/* Style-adaptive backdrop glow / softly drifting gradient mesh */}
       {(theme.backdropTexture === "radial_glow" || theme.backdropTexture === "soft_mesh") && (
         <div
           className="pointer-events-none absolute inset-0"
           style={{
             background:
               theme.backdropTexture === "soft_mesh"
-                ? `radial-gradient(circle at 22% 32%, ${activeBeat.accent_color}26 0%, transparent 55%), radial-gradient(circle at 82% 72%, rgba(16, 185, 129, 0.18) 0%, transparent 55%)`
-                : `radial-gradient(circle at 50% 48%, ${activeBeat.accent_color}1A 0%, rgba(9, 11, 16, 0) 64%)`,
+                ? `radial-gradient(circle at ${meshCenterX}% 28%, ${activeBeat.accent_color}26 0%, transparent 56%), radial-gradient(circle at 82% ${meshCenterY}%, rgba(5, 150, 105, 0.16) 0%, transparent 56%)`
+                : `radial-gradient(circle at 50% ${44 + Math.round(beatProgress * 8)}%, ${activeBeat.accent_color}1A 0%, rgba(9, 11, 16, 0) 64%)`,
           }}
         />
       )}
@@ -231,102 +280,30 @@ export const TechReelV2: React.FC<TechReelV2Props> = ({
           />
         </div>
 
-        {/* Middle Stage Primitives */}
-        {activeBeat.shot_type === "kinetic_hook" && (
+        {/* Middle Vertical Hero Stage Zone (y: 18%..84%) */}
+        {non3DStageNode && (
           <div
             data-sibling-item="true"
-            className="flex flex-1 items-center py-2"
-            style={{ opacity: stageOpacity, transform: stageTransform, clipPath: stageClipPath, filter: stageFilter }}
+            className="flex flex-1 items-center overflow-hidden rounded-3xl px-3 py-2"
+            style={{
+              opacity: stageOpacity,
+              transform: stageTransform,
+              clipPath: stageClipPath,
+              filter: stageFilter,
+            }}
           >
-            <MaybeSkillMotion skill={activeSkill} triggerFrame={beatStartFrame}>
-              <EditorialHookShot
-                beat={activeBeat}
-                beatElapsedSec={beatElapsedSec}
-                theme={theme}
-              />
-            </MaybeSkillMotion>
-          </div>
-        )}
-        {activeBeat.shot_type === "flow_diagram" && (
-          <div
-            data-sibling-item="true"
-            className="flex flex-1 items-center py-2"
-            style={{ opacity: stageOpacity, transform: stageTransform, clipPath: stageClipPath, filter: stageFilter }}
-          >
-            <MaybeSkillMotion skill={activeSkill} triggerFrame={beatStartFrame}>
-              <FlowDiagramShot
-                beat={activeBeat}
-                beatElapsedSec={beatElapsedSec}
-                theme={theme}
-              />
-            </MaybeSkillMotion>
-          </div>
-        )}
-        {activeBeat.shot_type === "mobile_device" && (
-          <div
-            data-sibling-item="true"
-            className="flex flex-1 items-center py-2"
-            style={{ opacity: stageOpacity, transform: stageTransform, clipPath: stageClipPath, filter: stageFilter }}
-          >
-            <MaybeSkillMotion skill={activeSkill} triggerFrame={beatStartFrame}>
-              <MobileDeviceStage
-                beat={activeBeat}
-                beatElapsedSec={beatElapsedSec}
-                theme={theme}
-              />
-            </MaybeSkillMotion>
-          </div>
-        )}
-        {activeBeat.shot_type === "editorial_card" && (
-          <div
-            data-sibling-item="true"
-            className="flex flex-1 items-center py-2"
-            style={{ opacity: stageOpacity, transform: stageTransform, clipPath: stageClipPath, filter: stageFilter }}
-          >
-            <MaybeSkillMotion skill={activeSkill} triggerFrame={beatStartFrame}>
-              <EditorialCardShot
-                beat={activeBeat}
-                beatElapsedSec={beatElapsedSec}
-                theme={theme}
-              />
-            </MaybeSkillMotion>
-          </div>
-        )}
-        {activeBeat.shot_type === "bento_metrics" && (
-          <div
-            data-sibling-item="true"
-            className="flex flex-1 items-center py-2"
-            style={{ opacity: stageOpacity, transform: stageTransform, clipPath: stageClipPath, filter: stageFilter }}
-          >
-            <MaybeSkillMotion skill={activeSkill} triggerFrame={beatStartFrame}>
-              <BentoMetricsShot
-                beat={activeBeat}
-                beatElapsedSec={beatElapsedSec}
-                theme={theme}
-              />
-            </MaybeSkillMotion>
-          </div>
-        )}
-        {activeBeat.shot_type === "split_compare" && (
-          <div
-            data-sibling-item="true"
-            className="flex flex-1 items-center py-2"
-            style={{ opacity: stageOpacity, transform: stageTransform, clipPath: stageClipPath, filter: stageFilter }}
-          >
-            <MaybeSkillMotion skill={activeSkill} triggerFrame={beatStartFrame}>
-              <SplitCompareShot
-                beat={activeBeat}
-                beatElapsedSec={beatElapsedSec}
-                theme={theme}
-              />
+            <MaybeSkillMotion skill={activeSkill} triggerFrame={beatStartFrame} domCardMode>
+              {non3DStageNode}
             </MaybeSkillMotion>
           </div>
         )}
 
-        {/* Bottom Telemetry / Notification Pill (kept strictly above y=1480 even at spring overshoot) */}
-        <div data-sibling-item="true" className="pb-5">
-          <NotificationCard beat={activeBeat} theme={theme} />
-        </div>
+        {/* Optional Bottom Anchor (suppressed on full-height Hero/Kinetic stages & callout_skin="none") */}
+        {showBottomAnchor && (
+          <div data-sibling-item="true" className="pb-5">
+            <NotificationCard beat={activeBeat} theme={theme} />
+          </div>
+        )}
       </div>
 
       <SafeZoneAuditor

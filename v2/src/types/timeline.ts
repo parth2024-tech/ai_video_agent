@@ -25,7 +25,10 @@ export type ShotType =
   | "flow_diagram"
   | "editorial_card"
   | "bento_metrics"
-  | "split_compare";
+  | "split_compare"
+  | "card_stack"
+  | "hero_metric"
+  | "kinetic_statement";
 export type CameraMode = "HERO_ISOMETRIC" | "SCREEN_FOCUS" | "KEYBOARD_MACRO" | "WIDE_DESK";
 export type AccentColor = string;
 export type DisplayText = string;
@@ -46,6 +49,14 @@ export type Detail = string;
 export type Tone = "cyan" | "emerald" | "amber" | "rose" | "slate";
 export type Lines = ScreenLine[];
 export type SkillId = string | null;
+export type AnchorWord = string;
+export type Action =
+  "tap_ripple" | "card_deal" | "tile_spotlight" | "gauge_sweep" | "scroll_to_item" | "badge_pop" | "highlight_sweep";
+export type TargetIndex = number;
+export type SfxHint = "soft_tap" | "ui_pop" | "tick" | "none";
+export type CueMs = number | null;
+export type MicroCues = MicroCue[];
+export type ShowCallout = boolean;
 export type Word = string;
 export type StartMs1 = number;
 export type EndMs1 = number;
@@ -126,7 +137,7 @@ export type CaptionUppercase = boolean;
 export type CardBorderPx = number;
 export type CardShadowStyle = "soft" | "hard_offset" | "glass" | "none";
 export type CalloutSkin =
-  "notification_pill" | "stat_badge" | "editorial_footnote" | "brutalist_sticker" | "glass_chip";
+  "notification_pill" | "stat_badge" | "editorial_footnote" | "brutalist_sticker" | "glass_chip" | "none";
 export type TransitionStyle = "spring_cut" | "slide_wipe" | "radial_mask" | "cross_zoom_blur" | "card_shuffle";
 export type LetterboxBars = boolean;
 export type DefaultEasing = string;
@@ -168,6 +179,8 @@ export interface Beat {
   notification?: Notification | null;
   screen: Screen;
   skill_id?: SkillId;
+  micro_cues?: MicroCues;
+  show_callout?: ShowCallout;
 }
 export interface Notification {
   title: Title;
@@ -188,6 +201,13 @@ export interface ScreenLine {
   label: Label;
   detail: Detail;
   tone: Tone;
+}
+export interface MicroCue {
+  anchor_word: AnchorWord;
+  action: Action;
+  target_index?: TargetIndex;
+  sfx_hint?: SfxHint;
+  cue_ms?: CueMs;
 }
 export interface WordTiming {
   word: Word;

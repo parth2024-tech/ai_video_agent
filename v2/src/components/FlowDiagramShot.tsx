@@ -1,38 +1,43 @@
 import React from "react";
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import type { Beat } from "../../schema/timeline";
+import { computeAmbientMotion } from "./microCuePhysics";
 import { contrastInkOn, resolveStyleTheme, type ResolvedStyleTheme } from "./styleTheme";
 
 type FlowDiagramShotProps = {
   beat: Beat;
   beatElapsedSec: number;
+  beatDurationSec?: number;
   theme?: ResolvedStyleTheme;
 };
 
 /**
- * Non-laptop Shot Primitive 2: Data-driven 3-node architecture / pipeline diagram.
- * Renders source, animated stream pipe, target, and telemetry progress purely from beat.screen.
+ * Non-laptop Tall 9:16 Architecture / Pipeline Diagram filling ~60% height.
  */
 export const FlowDiagramShot: React.FC<FlowDiagramShotProps> = ({
   beat,
   beatElapsedSec,
+  beatDurationSec: propDurSec,
   theme: propTheme,
 }) => {
   const theme = propTheme ?? resolveStyleTheme(null);
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
+  const currentMs = (frame / fps) * 1000;
   const beatStartFrame = Math.round((beat.start_ms / 1000) * fps);
   const localFrame = Math.max(0, frame - beatStartFrame);
+  const isBeatOpening = currentMs <= beat.start_ms + 80;
 
   const enterSpring = spring({
     frame: localFrame,
     fps,
     config: { damping: 18, stiffness: 165 },
   });
-  const opacity = interpolate(enterSpring, [0, 1], [0, 1]);
-  const translateY = interpolate(enterSpring, [0, 1], [16, 0]);
+  const opacity = isBeatOpening ? 1 : interpolate(enterSpring, [0, 1], [0.75, 1]);
+  const translateY = isBeatOpening ? 0 : interpolate(enterSpring, [0, 1], [12, 0]);
 
-  const beatDurationSec = Math.max(1.2, (beat.end_ms - beat.start_ms) / 1000);
+  const beatDurationSec = propDurSec ?? Math.max(1.2, (beat.end_ms - beat.start_ms) / 1000);
+  const ambient = computeAmbientMotion(beatElapsedSec, beatDurationSec);
   const progressRatio = Math.min(1, beatElapsedSec / (beatDurationSec * 0.88));
   const progressPct = Math.min(100, Math.round(progressRatio * 100));
 
@@ -66,7 +71,7 @@ export const FlowDiagramShot: React.FC<FlowDiagramShotProps> = ({
   return (
     <div
       data-stage-roi="true"
-      className="relative flex w-full flex-col gap-6 rounded-2xl border p-7"
+      className="relative flex h-[1080px] w-full flex-col justify-between overflow-hidden rounded-3xl border p-8"
       style={{
         opacity,
         transform: `translateY(${translateY}px)`,
@@ -77,6 +82,12 @@ export const FlowDiagramShot: React.FC<FlowDiagramShotProps> = ({
           : `0 24px 80px -20px ${beat.accent_color}28`,
       }}
     >
+      <div
+        className="flex h-full w-full flex-col justify-between gap-6"
+        style={{
+          transform: `translate(${ambient.driftX}px, ${ambient.driftY}px) scale(${ambient.pushScale})`,
+        }}
+      >
       {/* Header bar */}
       <div
         className="flex items-center justify-between gap-4 border-b pb-4"
@@ -219,6 +230,7 @@ export const FlowDiagramShot: React.FC<FlowDiagramShotProps> = ({
             }}
           />
         </div>
+      </div>
       </div>
     </div>
   );
