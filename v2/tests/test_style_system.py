@@ -31,6 +31,7 @@ from v2.pipeline.tts_kokoro import SynthesizedBeat
 from v2.schema.timeline_model import VideoTimelineV2
 from v2.skills_compiler.deconstructor import deconstruct_style_tutorial
 from v2.skills_compiler.style_retriever import (
+    builtin_design_archetypes,
     load_compiled_styles,
     select_style_for_topic,
 )
@@ -255,3 +256,92 @@ class TestMultiStyleSystem(unittest.TestCase):
             self.assertTrue(res.style_json_path.is_file())
             self.assertTrue(res.reference_clip_path and res.reference_clip_path.is_file())
             self.assertEqual(res.style.style_id, "vox_editorial_paper_v1")
+
+    def test_five_archetypes_domain_routing_and_anti_monotony_critic(self) -> None:
+        archetypes = builtin_design_archetypes()
+        self.assertEqual(
+            set(archetypes.keys()),
+            {
+                "dev_macbook_3d",
+                "editorial_kinetic",
+                "mobile_glass_frame",
+                "bento_data_motion",
+                "neo_brutalist_pop",
+            },
+        )
+        # Domain-to-Design routing produces distinct styles per domain
+        self.assertEqual(
+            select_style_for_topic("paisakit-hub React Next.js UPI CIBIL finance PWA").style_id,
+            "mobile_glass_frame",
+        )
+        self.assertEqual(
+            select_style_for_topic("ripgrep Rust CLI grep terminal tool").style_id,
+            "dev_macbook_3d",
+        )
+        self.assertEqual(
+            select_style_for_topic("reverse engineering concept explainer essay").style_id,
+            "editorial_kinetic",
+        )
+        self.assertEqual(
+            select_style_for_topic("UPI fraud scam warning alert").style_id,
+            "neo_brutalist_pop",
+        )
+        self.assertEqual(
+            select_style_for_topic("LLM throughput benchmark comparison analytics").style_id,
+            "bento_data_motion",
+        )
+
+        # Anti-monotony critic rejects >2 consecutive identical shot_types on non-classic styles
+        editorial = archetypes["editorial_kinetic"]
+        facts = RepoFacts(
+            source_url="https://github.com/BurntSushi/ripgrep",
+            owner="BurntSushi",
+            repo_name="ripgrep",
+            tagline="Fast Rust CLI grep.",
+            stars=100,
+            stars_display="100",
+            license="MIT",
+            primary_language="Rust",
+            languages=["Rust"],
+            binary_names=["rg"],
+            cli_commands=["rg fast README.md", "cargo install ripgrep"],
+            benchmarks_and_numbers=[],
+            verified_numbers=["100"],
+            key_features=["Respects gitignore", "SIMD fast"],
+            readme_excerpt="rg README.md gitignore SIMD cargo install ripgrep",
+            facts_sha256="x",
+        )
+        monotonous_beats = [
+            BeatPlan(
+                id=idx,
+                eyebrow=f"0{idx} / TEST",
+                shot_type="editorial_card" if idx <= 4 else "split_compare",
+                display_text=(
+                    "Stop slow search."
+                    if idx == 1
+                    else "Ripgrep uses SIMD scans cleanly while respecting gitignore paths on every search you run today."
+                    if idx < 6
+                    else "Run cargo install ripgrep today to scan massive source directories without wasting developer time."
+                ),
+                spoken_text="test spoken text",
+                highlight_phrase="SIMD" if 1 < idx < 6 else ("slow search" if idx == 1 else "cargo install"),
+                camera_mode="HERO_ISOMETRIC",
+                accent_color="#D97706",
+                notification=NotificationSpec(title=f"Tag {idx}", body=f"Info {idx} active"),
+                screen=ScreenSpec(
+                    window_title=f"win {idx}",
+                    mode="terminal_remotes",
+                    command="cargo install ripgrep" if idx == 6 else "rg fast README.md",
+                    metric_value="MIT",
+                    lines=[
+                        ScreenLineSpec(label="A", detail=f"row alpha {idx}", tone="cyan"),
+                        ScreenLineSpec(label="B", detail=f"row beta {idx}", tone="emerald"),
+                        ScreenLineSpec(label="C", detail=f"row gamma {idx}", tone="amber"),
+                    ],
+                ),
+            )
+            for idx in range(1, 7)
+        ]
+        bad_plan = ScriptPlan(topic="ripgrep", product_name="ripgrep", beats=monotonous_beats)
+        res = evaluate_script_plan(bad_plan, facts, style=editorial)
+        self.assertTrue(any("Anti-monotony" in v for v in res.violations), res.violations)

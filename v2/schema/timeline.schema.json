@@ -64,6 +64,7 @@
         "shot_type": {
           "enum": [
             "laptop_3d",
+            "mobile_device",
             "kinetic_hook",
             "flow_diagram",
             "editorial_card",
@@ -635,9 +636,11 @@
           "enum": [
             "none",
             "subtle_grid",
+            "dot_grid",
             "paper_grain",
             "blueprint_grid",
-            "radial_glow"
+            "radial_glow",
+            "soft_mesh"
           ],
           "title": "Backdrop Texture",
           "type": "string"
@@ -658,7 +661,9 @@
             "figma_box",
             "marker_highlight",
             "word_pop_block",
-            "minimal_underline"
+            "minimal_underline",
+            "clean_subtitle",
+            "brutalist_sticker"
           ],
           "title": "Caption Style",
           "type": "string"
@@ -667,6 +672,48 @@
           "default": false,
           "title": "Caption Uppercase",
           "type": "boolean"
+        },
+        "card_border_px": {
+          "default": 1,
+          "maximum": 6,
+          "minimum": 1,
+          "title": "Card Border Px",
+          "type": "integer"
+        },
+        "card_shadow_style": {
+          "default": "soft",
+          "enum": [
+            "soft",
+            "hard_offset",
+            "glass",
+            "none"
+          ],
+          "title": "Card Shadow Style",
+          "type": "string"
+        },
+        "callout_skin": {
+          "default": "notification_pill",
+          "enum": [
+            "notification_pill",
+            "stat_badge",
+            "editorial_footnote",
+            "brutalist_sticker",
+            "glass_chip"
+          ],
+          "title": "Callout Skin",
+          "type": "string"
+        },
+        "transition_style": {
+          "default": "spring_cut",
+          "enum": [
+            "spring_cut",
+            "slide_wipe",
+            "radial_mask",
+            "cross_zoom_blur",
+            "card_shuffle"
+          ],
+          "title": "Transition Style",
+          "type": "string"
         },
         "letterbox_bars": {
           "default": false,

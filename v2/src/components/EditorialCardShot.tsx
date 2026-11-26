@@ -3,6 +3,7 @@ import { interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import type { Beat } from "../../schema/timeline";
 import {
   contrastInkOn,
+  resolveCardChrome,
   resolveStyleTheme,
   toneColorForSurface,
   type ResolvedStyleTheme,
@@ -49,19 +50,16 @@ export const EditorialCardShot: React.FC<EditorialCardShotProps> = ({
   const headline = beat.screen.subtitle || beat.screen.command;
   const badgeColor = beat.accent_color;
   const badgeText = contrastInkOn(badgeColor);
+  const cardChrome = resolveCardChrome(theme, badgeColor);
 
   return (
     <div
       data-stage-roi="true"
-      className="relative flex w-full flex-col gap-5 overflow-hidden rounded-xl border p-7"
+      className="relative flex w-full flex-col gap-5 overflow-hidden rounded-xl p-7"
       style={{
+        ...cardChrome,
         opacity,
         transform: `translateY(${translateY}px)`,
-        backgroundColor: theme.surfaceCardHex,
-        borderColor: theme.surfaceBorderHex,
-        boxShadow: theme.isLightSurface
-          ? "0 18px 48px -18px rgba(15, 23, 42, 0.16)"
-          : `0 24px 64px -20px ${badgeColor}28`,
       }}
     >
       {/* Issue / chapter bar */}

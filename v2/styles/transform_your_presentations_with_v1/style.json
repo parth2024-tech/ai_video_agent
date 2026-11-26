@@ -26,7 +26,7 @@
   ],
   "backdrop_texture": "none",
   "font_family_heading": "sans",
-  "caption_style": "figma_box",
+  "caption_style": "minimal_underline",
   "caption_uppercase": false,
   "preferred_shot_mix": [
     "laptop_3d",

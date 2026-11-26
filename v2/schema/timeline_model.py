@@ -63,6 +63,7 @@ class Notification(BaseModel):
 
 ShotTypeLiteral = Literal[
     "laptop_3d",
+    "mobile_device",
     "kinetic_hook",
     "flow_diagram",
     "editorial_card",
@@ -85,9 +86,11 @@ class VideoStyleSpec(BaseModel):
     backdrop_texture: Literal[
         "none",
         "subtle_grid",
+        "dot_grid",
         "paper_grain",
         "blueprint_grid",
         "radial_glow",
+        "soft_mesh",
     ] = "radial_glow"
     font_family_heading: Literal["sans", "serif", "mono"] = "sans"
     caption_style: Literal[
@@ -95,8 +98,26 @@ class VideoStyleSpec(BaseModel):
         "marker_highlight",
         "word_pop_block",
         "minimal_underline",
+        "clean_subtitle",
+        "brutalist_sticker",
     ] = "figma_box"
     caption_uppercase: bool = False
+    card_border_px: int = Field(default=1, ge=1, le=6)
+    card_shadow_style: Literal["soft", "hard_offset", "glass", "none"] = "soft"
+    callout_skin: Literal[
+        "notification_pill",
+        "stat_badge",
+        "editorial_footnote",
+        "brutalist_sticker",
+        "glass_chip",
+    ] = "notification_pill"
+    transition_style: Literal[
+        "spring_cut",
+        "slide_wipe",
+        "radial_mask",
+        "cross_zoom_blur",
+        "card_shuffle",
+    ] = "spring_cut"
     letterbox_bars: bool = False
     default_easing: str = Field(default="cubic-bezier(0.16, 1, 0.3, 1)")
 

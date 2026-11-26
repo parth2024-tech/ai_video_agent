@@ -231,9 +231,15 @@ def evaluate_script_plan(
         violations.append(
             f"Need >= 2 distinct shot_types across beats to avoid slide monotony, got {sorted(shot_types)}."
         )
-    requires_laptop = style is None or "laptop_3d" in style.preferred_shot_mix
+    requires_laptop = style is None or style.style_id in ("dark_macbook_studio_v1", "dev_macbook_3d") or "laptop_3d" in style.preferred_shot_mix
     if requires_laptop and "laptop_3d" not in shot_types:
         violations.append("At least 1 beat must use 'laptop_3d'.")
+    if style is not None and style.style_id not in ("dark_macbook_studio_v1", "dev_macbook_3d"):
+        for idx_s in range(len(beats) - 2):
+            if beats[idx_s].shot_type == beats[idx_s + 1].shot_type == beats[idx_s + 2].shot_type:
+                violations.append(
+                    f"Anti-monotony: Beats {beats[idx_s].id}..{beats[idx_s + 2].id} repeat shot_type='{beats[idx_s].shot_type}' 3 times in a row."
+                )
 
     cam_modes_3d = {b.camera_mode for b in beats if b.shot_type == "laptop_3d"}
     if sum(1 for b in beats if b.shot_type == "laptop_3d") >= 2 and len(cam_modes_3d) < 2:

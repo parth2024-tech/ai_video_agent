@@ -21,12 +21,43 @@ HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 BANNED_PURPLE_HEX = {"#6366F1", "#7C3AED", "#8B5CF6", "#A855F7", "#9333EA", "#4F46E5"}
 
 SurfacePolarity = Literal["dark", "light", "warm_paper"]
-BackdropTexture = Literal["none", "subtle_grid", "paper_grain", "blueprint_grid", "radial_glow"]
+BackdropTexture = Literal[
+    "none",
+    "subtle_grid",
+    "dot_grid",
+    "paper_grain",
+    "blueprint_grid",
+    "radial_glow",
+    "soft_mesh",
+]
 HeadingFont = Literal["sans", "serif", "mono"]
-CaptionTreatment = Literal["figma_box", "marker_highlight", "word_pop_block", "minimal_underline"]
+CaptionTreatment = Literal[
+    "figma_box",
+    "marker_highlight",
+    "word_pop_block",
+    "minimal_underline",
+    "clean_subtitle",
+    "brutalist_sticker",
+]
+CardShadowStyle = Literal["soft", "hard_offset", "glass", "none"]
+CalloutSkin = Literal[
+    "notification_pill",
+    "stat_badge",
+    "editorial_footnote",
+    "brutalist_sticker",
+    "glass_chip",
+]
+TransitionStyle = Literal[
+    "spring_cut",
+    "slide_wipe",
+    "radial_mask",
+    "cross_zoom_blur",
+    "card_shuffle",
+]
 PacingProfile = Literal["measured_editorial", "snappy_modern", "fast_kinetic", "silky_minimal"]
 ShotPrimitive = Literal[
     "laptop_3d",
+    "mobile_device",
     "kinetic_hook",
     "flow_diagram",
     "editorial_card",
@@ -91,10 +122,14 @@ class VideoStyleProfile(BaseModel):
     accent_palette: list[str] = Field(min_length=2, max_length=6)
     backdrop_texture: BackdropTexture
 
-    # Typography & Captions
+    # Typography, Captions & Chrome Skins
     font_family_heading: HeadingFont
     caption_style: CaptionTreatment
     caption_uppercase: bool = False
+    card_border_px: int = Field(default=1, ge=1, le=6)
+    card_shadow_style: CardShadowStyle = "soft"
+    callout_skin: CalloutSkin = "notification_pill"
+    transition_style: TransitionStyle = "spring_cut"
 
     # Composition, Pacing & Skill Affinity
     preferred_shot_mix: list[ShotPrimitive] = Field(min_length=2, max_length=6)

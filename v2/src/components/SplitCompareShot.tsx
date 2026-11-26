@@ -2,6 +2,7 @@ import React from "react";
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import type { Beat } from "../../schema/timeline";
 import {
+  resolveCardChrome,
   resolveStyleTheme,
   toneColorForSurface,
   type ResolvedStyleTheme,
@@ -56,15 +57,13 @@ export const SplitCompareShot: React.FC<SplitCompareShotProps> = ({
 
   const leftColor = toneColorForSurface(leftLine.tone, theme.isLightSurface);
   const rightColor = toneColorForSurface(rightLine.tone, theme.isLightSurface);
+  const cardChrome = resolveCardChrome(theme, beat.accent_color);
 
   return (
     <div
       data-stage-roi="true"
-      className="flex w-full flex-col gap-4 rounded-xl border p-6"
-      style={{
-        backgroundColor: theme.surfaceCardHex,
-        borderColor: theme.surfaceBorderHex,
-      }}
+      className="flex w-full flex-col gap-4 rounded-xl p-6"
+      style={cardChrome}
     >
       <div className="flex items-center justify-between gap-4 border-b pb-3" style={{ borderColor: theme.surfaceBorderHex }}>
         <span

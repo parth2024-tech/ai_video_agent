@@ -62,6 +62,7 @@ VALID_TONES = {"cyan", "emerald", "amber", "rose", "slate"}
 VALID_CAMERAS = {"HERO_ISOMETRIC", "SCREEN_FOCUS", "KEYBOARD_MACRO", "WIDE_DESK"}
 VALID_SHOTS = {
     "laptop_3d",
+    "mobile_device",
     "kinetic_hook",
     "flow_diagram",
     "editorial_card",
@@ -293,8 +294,8 @@ def _build_storyboard_prompts(
     style: Optional[VideoStyleProfile] = None,
 ) -> tuple[str, str]:
     shot_mix_hint = (
-        f"Beat 1 shot_type='{style.preferred_shot_mix[0]}', then rotate creatively across {list(style.preferred_shot_mix)} (never stick to one shot type)."
-        if style and style.style_id != "dark_macbook_studio_v1"
+        f"Beat 1 shot_type='{style.preferred_shot_mix[0]}', then rotate creatively across {list(style.preferred_shot_mix)} (never stick to one shot type or repeat >2 in a row)."
+        if style and style.style_id not in ("dark_macbook_studio_v1", "dev_macbook_3d")
         else 'Beat 1 shot_type="kinetic_hook"/HERO_ISOMETRIC; Beat 2 shot_type="flow_diagram"/SCREEN_FOCUS; Beat 3 KEYBOARD_MACRO, Beat 4 SCREEN_FOCUS, Beat 5 HERO_ISOMETRIC, Beat 6 WIDE_DESK (all laptop_3d).'
     )
     accents_hint = list(style.accent_palette) if style else DEFAULT_ACCENTS
@@ -305,7 +306,7 @@ RULES:
    - Beats 2..6: write 14-16 everyday words EACH using a TWO-CLAUSE sentence (e.g. "... while ... so ...")! Plain spoken English ONLY: NEVER paste '[', ']', '\\', '|', or backticks in display_text (keep flags/pipes solely in "command").
    - Beat 6: MUST be a closing CTA ("Install...", "Run...", "Try...", or "Star...").
 2) Shot mix: {shot_mix_hint}
-   - Valid shot_type values: laptop_3d | kinetic_hook | flow_diagram | editorial_card | bento_metrics | split_compare.
+   - Valid shot_type values: laptop_3d | mobile_device | kinetic_hook | flow_diagram | editorial_card | bento_metrics | split_compare.
 3) SEMANTIC + COMMAND GROUNDING:
    - Every command MUST come verbatim from cli_commands (or documented binary+flags) AND match what that beat's display_text talks about (e.g. if narration says "--json", command MUST have "--json").
    - Every number MUST appear verbatim in verified_numbers with units (otherwise use non-numeric labels like "Next.js CLI", "TypeScript", "Local First" — NEVER invent timings like "4.2s" or bare digits like "0", "3", "100").

@@ -43,11 +43,13 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
   const translateY = interpolate(entranceSpring, [0, 1], [14, 0]);
   const opacity = interpolate(entranceSpring, [0, 1], [0, 1]);
 
-  // Split display_text around highlight_phrase
+  // Split display_text cleanly preserving single word spaces (no orphan leading spaces or gap before punctuation)
   const phrase = beat.highlight_phrase;
   const phraseIdx = beat.display_text.toLowerCase().indexOf(phrase.toLowerCase());
-  const beforeText =
+  const rawBefore =
     phraseIdx >= 0 ? beat.display_text.slice(0, phraseIdx) : beat.display_text;
+  const hasTrailingSpaceBefore = /\s+$/.test(rawBefore);
+  const beforeText = rawBefore.replace(/\s+$/, "");
   const matchedPhrase =
     phraseIdx >= 0
       ? beat.display_text.slice(phraseIdx, phraseIdx + phrase.length)
@@ -56,7 +58,9 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
     phraseIdx >= 0 ? beat.display_text.slice(phraseIdx + phrase.length) : "";
   const punctMatch = afterText.match(/^([.,!?;:]+)(.*)$/s);
   const trailingPunct = punctMatch ? punctMatch[1] : "";
-  const restAfterText = punctMatch ? punctMatch[2] : afterText;
+  const rawRest = punctMatch ? punctMatch[2] : afterText;
+  const hasLeadingSpaceAfter = /^\s+/.test(rawRest);
+  const restAfterText = rawRest.replace(/^\s+/, "");
 
   const beatWords = words.filter((w) => w.beat_id === beat.id);
 
@@ -89,7 +93,7 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
     const tokens = segment.split(/(\s+)/);
     return tokens.map((token, idx) => {
       if (/^\s+$/.test(token)) {
-        return <span key={`${keyPrefix}-sp-${idx}`}>{token}</span>;
+        return <React.Fragment key={`${keyPrefix}-sp-${idx}`}> </React.Fragment>;
       }
       const cleanToken = normalizeWord(token);
       let matchedIdx = -1;
@@ -161,8 +165,8 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
             ? "rgba(251, 191, 36, 0.38)"
             : `${beat.accent_color}88`;
       return (
-        <span className="inline-flex items-baseline whitespace-nowrap">
-          <span className="relative mx-0.5 inline-block px-1.5 py-0.5">
+        <span className="inline whitespace-nowrap">
+          <span className="relative inline-block px-1.5 py-0.5">
             <span
               className="pointer-events-none absolute bottom-0.5 left-0 rounded-sm"
               style={{
@@ -175,8 +179,7 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
               className="relative z-10 font-black"
               style={{
                 color: theme.isLightSurface ? theme.textPrimaryHex : "#F8FAFC",
-                textDecoration: `underline 3px ${beat.accent_color}`,
-                textUnderlineOffset: "5px",
+                boxShadow: `inset 0 -4px 0 ${beat.accent_color}`,
               }}
             >
               {renderTokenizedSegment(matchedPhrase, "hl", true)}
@@ -189,10 +192,56 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
       );
     }
 
+    if (theme.captionStyle === "brutalist_sticker") {
+      const ink = contrastInkOn(beat.accent_color);
+      return (
+        <span className="inline whitespace-nowrap">
+          <span
+            className="relative inline-block rounded-none px-2.5 py-0.5"
+            style={{
+              transform: `scale(${boxScale}) rotate(-1.2deg)`,
+              backgroundColor: beat.accent_color,
+              border: `3px solid ${theme.surfaceBorderHex}`,
+              boxShadow: `4px 4px 0px ${theme.surfaceBorderHex}`,
+              color: ink,
+            }}
+          >
+            <span className="relative z-10 font-black" style={{ color: ink }}>
+              {matchedPhrase}
+            </span>
+          </span>
+          {trailingPunct && (
+            <span style={{ color: theme.textPrimaryHex }}>{trailingPunct}</span>
+          )}
+        </span>
+      );
+    }
+
+    if (theme.captionStyle === "clean_subtitle") {
+      return (
+        <span className="inline whitespace-nowrap">
+          <span
+            className="relative inline-block rounded-md px-1.5 py-0.5"
+            style={{
+              backgroundColor: `${beat.accent_color}1C`,
+              color: theme.textPrimaryHex,
+            }}
+          >
+            <span className="relative z-10 font-black" style={{ color: theme.textPrimaryHex }}>
+              {renderTokenizedSegment(matchedPhrase, "hl", true)}
+            </span>
+          </span>
+          {trailingPunct && (
+            <span style={{ color: theme.textPrimaryHex }}>{trailingPunct}</span>
+          )}
+        </span>
+      );
+    }
+
     if (theme.captionStyle === "minimal_underline") {
       return (
-        <span className="inline-flex items-baseline whitespace-nowrap">
-          <span className="relative mx-0.5 inline-block pb-1">
+        <span className="inline whitespace-nowrap">
+          <span className="relative inline-block pb-1">
             <span className="relative z-10" style={{ color: theme.textPrimaryHex }}>
               {renderTokenizedSegment(matchedPhrase, "hl", true)}
             </span>
@@ -214,9 +263,9 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
     if (theme.captionStyle === "word_pop_block") {
       const ink = contrastInkOn(beat.accent_color);
       return (
-        <span className="inline-flex items-baseline whitespace-nowrap">
+        <span className="inline whitespace-nowrap">
           <span
-            className="relative mx-0.5 inline-block rounded-md px-2 py-0.5"
+            className="relative inline-block rounded-md px-2 py-0.5"
             style={{
               transform: `scale(${boxScale})`,
               backgroundColor: beat.accent_color,
@@ -236,9 +285,9 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
 
     // Default: figma_box
     return (
-      <span className="inline-flex items-baseline whitespace-nowrap">
+      <span className="inline whitespace-nowrap">
         <span
-          className="relative ml-0.5 inline-block px-1.5 py-0.5"
+          className="relative inline-block px-1.5 py-0.5"
           style={{
             transform: `scale(${boxScale})`,
             border: `2px solid ${beat.accent_color}`,
@@ -276,7 +325,7 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
           />
         </span>
         {trailingPunct && (
-          <span className="ml-0" style={{ color: theme.textPrimaryHex }}>
+          <span style={{ color: theme.textPrimaryHex }}>
             {trailingPunct}
           </span>
         )}
@@ -309,10 +358,10 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
         </span>
       </div>
 
-      {/* Headline with style-aware font + caption treatment */}
+      {/* Headline with style-aware font + natural spacing */}
       <h1
         data-overflow-check="true"
-        className="py-2 text-[42px] leading-[1.16] font-extrabold tracking-tight"
+        className="py-2 text-[46px] leading-[1.15] font-extrabold tracking-tight"
         style={{
           fontFamily: theme.headingFontFamily,
           color: theme.textPrimaryHex,
@@ -320,7 +369,9 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
         }}
       >
         {renderTokenizedSegment(beforeText, "pre")}
+        {hasTrailingSpaceBefore ? " " : ""}
         {renderHighlightedPhrase()}
+        {hasLeadingSpaceAfter ? " " : ""}
         {renderTokenizedSegment(restAfterText, "post")}
       </h1>
     </div>

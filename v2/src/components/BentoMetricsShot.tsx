@@ -2,6 +2,7 @@ import React from "react";
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import type { Beat } from "../../schema/timeline";
 import {
+  resolveCardChrome,
   resolveStyleTheme,
   toneColorForSurface,
   type ResolvedStyleTheme,
@@ -14,7 +15,7 @@ type BentoMetricsShotProps = {
 };
 
 /**
- * Clean modular Bento showcase primitive (Apple Keynote / Minimal SaaS UI aesthetic).
+ * Clean modular Bento showcase primitive with animated bar telemetry & SVG sparkline.
  */
 export const BentoMetricsShot: React.FC<BentoMetricsShotProps> = ({
   beat,
@@ -35,22 +36,21 @@ export const BentoMetricsShot: React.FC<BentoMetricsShotProps> = ({
   const scale = interpolate(heroSpring, [0, 1], [0.96, 1]);
   const opacity = interpolate(heroSpring, [0, 1], [0, 1]);
 
+  const cardChrome = resolveCardChrome(theme, beat.accent_color);
+  const chartProgress = Math.min(1, Math.max(0.15, beatElapsedSec / 1.2));
+  const sparkPoints = "6,46 42,38 78,41 114,22 150,26 186,8";
+  const barHeights = [36, 54, 48, 74, 92];
+
   return (
     <div
       data-stage-roi="true"
       className="flex w-full flex-col gap-4"
       style={{ opacity, transform: `scale(${scale})` }}
     >
-      {/* Hero Top Bento Tile */}
+      {/* Hero Top Bento Tile + Live Sparkline / Bar Chart */}
       <div
-        className="flex items-center justify-between gap-5 rounded-xl border p-6"
-        style={{
-          backgroundColor: theme.surfaceCardHex,
-          borderColor: theme.surfaceBorderHex,
-          boxShadow: theme.isLightSurface
-            ? "0 16px 40px -18px rgba(15, 23, 42, 0.14)"
-            : `0 20px 56px -22px ${beat.accent_color}33`,
-        }}
+        className="flex items-center justify-between gap-5 rounded-xl p-6"
+        style={cardChrome}
       >
         <div className="min-w-0 flex-1">
           <div
@@ -78,27 +78,42 @@ export const BentoMetricsShot: React.FC<BentoMetricsShotProps> = ({
           )}
         </div>
 
+        {/* Animated Mini Bar + Sparkline Data Tile */}
         <div
-          className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border"
+          className="flex w-[200px] shrink-0 flex-col gap-2 rounded-lg p-3"
           style={{
-            borderColor: `${beat.accent_color}55`,
-            backgroundColor: `${beat.accent_color}18`,
+            border: `1px solid ${theme.surfaceBorderHex}`,
+            backgroundColor: theme.isLightSurface
+              ? "rgba(15, 23, 42, 0.03)"
+              : "rgba(255, 255, 255, 0.04)",
           }}
         >
-          <svg
-            width="28"
-            height="28"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke={beat.accent_color}
-            strokeWidth="2.3"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <rect x="3" y="3" width="7" height="7" rx="1" />
-            <rect x="14" y="3" width="7" height="7" rx="1" />
-            <rect x="14" y="14" width="7" height="7" rx="1" />
-            <rect x="3" y="14" width="7" height="7" rx="1" />
+          <svg width="100%" height="52" viewBox="0 0 192 52">
+            {barHeights.map((pct, i) => {
+              const h = (pct / 100) * 44 * chartProgress;
+              return (
+                <rect
+                  key={i}
+                  x={10 + i * 36}
+                  y={48 - h}
+                  width="22"
+                  height={h}
+                  rx="4"
+                  fill={beat.accent_color}
+                  opacity={0.22 + i * 0.14}
+                />
+              );
+            })}
+            <polyline
+              fill="none"
+              stroke={beat.accent_color}
+              strokeWidth="3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              points={sparkPoints}
+              strokeDasharray="240"
+              strokeDashoffset={Math.round(240 * (1 - chartProgress))}
+            />
           </svg>
         </div>
       </div>
@@ -111,12 +126,11 @@ export const BentoMetricsShot: React.FC<BentoMetricsShotProps> = ({
           return (
             <div
               key={`${line.label}-${idx}`}
-              className="flex flex-col justify-between rounded-xl border p-4"
+              className="flex flex-col justify-between rounded-xl p-4"
               style={{
+                ...cardChrome,
                 opacity: 0.15 + 0.85 * reveal,
                 transform: `translateY(${(1 - reveal) * 12}px)`,
-                backgroundColor: theme.surfaceCardHex,
-                borderColor: theme.surfaceBorderHex,
               }}
             >
               <div className="flex items-center justify-between gap-2">

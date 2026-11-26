@@ -13,6 +13,7 @@ import { EditorialHookShot } from "../components/EditorialHookShot";
 import { FlowDiagramShot } from "../components/FlowDiagramShot";
 import { KineticCaptions } from "../components/KineticCaptions";
 import { MacBookStage3D } from "../components/MacBookStage3D";
+import { MobileDeviceStage } from "../components/MobileDeviceStage";
 import { NotificationCard } from "../components/NotificationCard";
 import { SafeZoneAuditor } from "../components/SafeZoneAuditor";
 import { SplitCompareShot } from "../components/SplitCompareShot";
@@ -69,17 +70,46 @@ export const TechReelV2: React.FC<TechReelV2Props> = ({
   const beatStartFrame = Math.round((activeBeat.start_ms / 1000) * fps);
   const beatLocalFrame = Math.max(0, frame - beatStartFrame);
   const isFirstBeat = activeBeat.id === timeline.beats[0].id;
-  // Crisp ~150ms cross-shot spring bridge between beats (Beat 1 Frame 0 stays opaque for Frame 0 luma sentinel)
-  const crossShotSpring = isFirstBeat
+
+  const theme = React.useMemo(
+    () => resolveStyleTheme(timeline.style),
+    [timeline.style],
+  );
+
+  // Dynamic Transition Library matched cleanly to theme.transitionStyle
+  const transitionSpring = isFirstBeat
     ? 1
     : spring({
         frame: beatLocalFrame,
         fps,
-        durationInFrames: Math.max(4, Math.round(fps * 0.15)),
-        config: { damping: 20, stiffness: 260 },
+        durationInFrames: Math.max(5, Math.round(fps * 0.2)),
+        config: { damping: 18, stiffness: 220 },
       });
-  const stageScale = isFirstBeat ? 1 : interpolate(crossShotSpring, [0, 1], [0.965, 1]);
-  const stageOpacity = isFirstBeat ? 1 : interpolate(crossShotSpring, [0, 1], [0.25, 1]);
+
+  const stageOpacity = isFirstBeat ? 1 : interpolate(transitionSpring, [0, 1], [0.22, 1]);
+  let stageTransform = `scale(${isFirstBeat ? 1 : interpolate(transitionSpring, [0, 1], [0.965, 1])})`;
+  let stageClipPath: string | undefined;
+  let stageFilter: string | undefined;
+
+  if (!isFirstBeat) {
+    if (theme.transitionStyle === "slide_wipe") {
+      const dx = interpolate(transitionSpring, [0, 1], [54, 0]);
+      stageTransform = `translateX(${dx.toFixed(2)}px)`;
+    } else if (theme.transitionStyle === "radial_mask") {
+      const pct = interpolate(transitionSpring, [0, 1], [28, 120]);
+      stageClipPath = `circle(${pct.toFixed(1)}% at 50% 50%)`;
+      stageTransform = "scale(1)";
+    } else if (theme.transitionStyle === "cross_zoom_blur") {
+      const sc = interpolate(transitionSpring, [0, 1], [1.055, 1]);
+      const blur = interpolate(transitionSpring, [0, 1], [3.0, 0]);
+      stageTransform = `scale(${sc.toFixed(4)})`;
+      stageFilter = blur > 0.05 ? `blur(${blur.toFixed(2)}px)` : undefined;
+    } else if (theme.transitionStyle === "card_shuffle") {
+      const dy = interpolate(transitionSpring, [0, 1], [26, 0]);
+      const deg = interpolate(transitionSpring, [0, 1], [-1.8, 0]);
+      stageTransform = `translateY(${dy.toFixed(2)}px) rotate(${deg.toFixed(2)}deg)`;
+    }
+  }
 
   const { safe_zone } = timeline;
   const safeWidth = safe_zone.right - safe_zone.left;
@@ -98,11 +128,6 @@ export const TechReelV2: React.FC<TechReelV2Props> = ({
     }
   }, [activeRawSkill]);
 
-  const theme = React.useMemo(
-    () => resolveStyleTheme(timeline.style),
-    [timeline.style],
-  );
-
   const backdropGridCss =
     theme.backdropTexture === "subtle_grid" || theme.backdropTexture === "blueprint_grid"
       ? {
@@ -113,14 +138,21 @@ export const TechReelV2: React.FC<TechReelV2Props> = ({
               : "linear-gradient(to right, rgba(148,163,184,0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(148,163,184,0.08) 1px, transparent 1px)",
           backgroundSize: "40px 40px",
         }
-      : theme.backdropTexture === "paper_grain"
+      : theme.backdropTexture === "dot_grid"
         ? {
-            backgroundImage:
-              "radial-gradient(rgba(15,23,42,0.07) 1px, transparent 1px), radial-gradient(rgba(15,23,42,0.04) 1px, transparent 1px)",
-            backgroundSize: "24px 24px",
-            backgroundPosition: "0 0, 12px 12px",
+            backgroundImage: theme.isLightSurface
+              ? "radial-gradient(rgba(9, 11, 16, 0.16) 1.5px, transparent 1.5px)"
+              : "radial-gradient(rgba(148, 163, 184, 0.22) 1.5px, transparent 1.5px)",
+            backgroundSize: "26px 26px",
           }
-        : undefined;
+        : theme.backdropTexture === "paper_grain"
+          ? {
+              backgroundImage:
+                "radial-gradient(rgba(15,23,42,0.07) 1px, transparent 1px), radial-gradient(rgba(15,23,42,0.04) 1px, transparent 1px)",
+              backgroundSize: "24px 24px",
+              backgroundPosition: "0 0, 12px 12px",
+            }
+          : undefined;
 
   return (
     <AbsoluteFill
@@ -131,12 +163,15 @@ export const TechReelV2: React.FC<TechReelV2Props> = ({
         color: theme.textPrimaryHex,
       }}
     >
-      {/* Style-adaptive backdrop glow / editorial grid / paper texture */}
-      {theme.backdropTexture === "radial_glow" && (
+      {/* Style-adaptive backdrop glow / mesh / editorial grid / dot matrix / paper grain */}
+      {(theme.backdropTexture === "radial_glow" || theme.backdropTexture === "soft_mesh") && (
         <div
           className="pointer-events-none absolute inset-0"
           style={{
-            background: `radial-gradient(circle at 50% 48%, ${activeBeat.accent_color}1A 0%, rgba(9, 11, 16, 0) 64%)`,
+            background:
+              theme.backdropTexture === "soft_mesh"
+                ? `radial-gradient(circle at 22% 32%, ${activeBeat.accent_color}26 0%, transparent 55%), radial-gradient(circle at 82% 72%, rgba(16, 185, 129, 0.18) 0%, transparent 55%)`
+                : `radial-gradient(circle at 50% 48%, ${activeBeat.accent_color}1A 0%, rgba(9, 11, 16, 0) 64%)`,
           }}
         />
       )}
@@ -157,7 +192,9 @@ export const TechReelV2: React.FC<TechReelV2Props> = ({
         <AbsoluteFill
           style={{
             opacity: stageOpacity,
-            transform: `scale(${stageScale})`,
+            transform: stageTransform,
+            clipPath: stageClipPath,
+            filter: stageFilter,
           }}
         >
           <MaybeSkillMotion skill={activeSkill} triggerFrame={beatStartFrame}>
@@ -199,7 +236,7 @@ export const TechReelV2: React.FC<TechReelV2Props> = ({
           <div
             data-sibling-item="true"
             className="flex flex-1 items-center py-2"
-            style={{ opacity: stageOpacity, transform: `scale(${stageScale})` }}
+            style={{ opacity: stageOpacity, transform: stageTransform, clipPath: stageClipPath, filter: stageFilter }}
           >
             <MaybeSkillMotion skill={activeSkill} triggerFrame={beatStartFrame}>
               <EditorialHookShot
@@ -214,10 +251,25 @@ export const TechReelV2: React.FC<TechReelV2Props> = ({
           <div
             data-sibling-item="true"
             className="flex flex-1 items-center py-2"
-            style={{ opacity: stageOpacity, transform: `scale(${stageScale})` }}
+            style={{ opacity: stageOpacity, transform: stageTransform, clipPath: stageClipPath, filter: stageFilter }}
           >
             <MaybeSkillMotion skill={activeSkill} triggerFrame={beatStartFrame}>
               <FlowDiagramShot
+                beat={activeBeat}
+                beatElapsedSec={beatElapsedSec}
+                theme={theme}
+              />
+            </MaybeSkillMotion>
+          </div>
+        )}
+        {activeBeat.shot_type === "mobile_device" && (
+          <div
+            data-sibling-item="true"
+            className="flex flex-1 items-center py-2"
+            style={{ opacity: stageOpacity, transform: stageTransform, clipPath: stageClipPath, filter: stageFilter }}
+          >
+            <MaybeSkillMotion skill={activeSkill} triggerFrame={beatStartFrame}>
+              <MobileDeviceStage
                 beat={activeBeat}
                 beatElapsedSec={beatElapsedSec}
                 theme={theme}
@@ -229,7 +281,7 @@ export const TechReelV2: React.FC<TechReelV2Props> = ({
           <div
             data-sibling-item="true"
             className="flex flex-1 items-center py-2"
-            style={{ opacity: stageOpacity, transform: `scale(${stageScale})` }}
+            style={{ opacity: stageOpacity, transform: stageTransform, clipPath: stageClipPath, filter: stageFilter }}
           >
             <MaybeSkillMotion skill={activeSkill} triggerFrame={beatStartFrame}>
               <EditorialCardShot
@@ -244,7 +296,7 @@ export const TechReelV2: React.FC<TechReelV2Props> = ({
           <div
             data-sibling-item="true"
             className="flex flex-1 items-center py-2"
-            style={{ opacity: stageOpacity, transform: `scale(${stageScale})` }}
+            style={{ opacity: stageOpacity, transform: stageTransform, clipPath: stageClipPath, filter: stageFilter }}
           >
             <MaybeSkillMotion skill={activeSkill} triggerFrame={beatStartFrame}>
               <BentoMetricsShot
@@ -259,7 +311,7 @@ export const TechReelV2: React.FC<TechReelV2Props> = ({
           <div
             data-sibling-item="true"
             className="flex flex-1 items-center py-2"
-            style={{ opacity: stageOpacity, transform: `scale(${stageScale})` }}
+            style={{ opacity: stageOpacity, transform: stageTransform, clipPath: stageClipPath, filter: stageFilter }}
           >
             <MaybeSkillMotion skill={activeSkill} triggerFrame={beatStartFrame}>
               <SplitCompareShot

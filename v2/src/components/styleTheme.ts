@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import type { Timeline } from "../../schema/timeline";
 
 export type ResolvedStyleTheme = {
@@ -8,10 +9,37 @@ export type ResolvedStyleTheme = {
   surfaceBorderHex: string;
   textPrimaryHex: string;
   textMutedHex: string;
-  backdropTexture: "none" | "subtle_grid" | "paper_grain" | "blueprint_grid" | "radial_glow";
+  backdropTexture:
+    | "none"
+    | "subtle_grid"
+    | "dot_grid"
+    | "paper_grain"
+    | "blueprint_grid"
+    | "radial_glow"
+    | "soft_mesh";
   headingFontFamily: string;
-  captionStyle: "figma_box" | "marker_highlight" | "word_pop_block" | "minimal_underline";
+  captionStyle:
+    | "figma_box"
+    | "marker_highlight"
+    | "word_pop_block"
+    | "minimal_underline"
+    | "clean_subtitle"
+    | "brutalist_sticker";
   captionUppercase: boolean;
+  cardBorderPx: number;
+  cardShadowStyle: "soft" | "hard_offset" | "glass" | "none";
+  calloutSkin:
+    | "notification_pill"
+    | "stat_badge"
+    | "editorial_footnote"
+    | "brutalist_sticker"
+    | "glass_chip";
+  transitionStyle:
+    | "spring_cut"
+    | "slide_wipe"
+    | "radial_mask"
+    | "cross_zoom_blur"
+    | "card_shuffle";
   letterboxBars: boolean;
   isLightSurface: boolean;
 };
@@ -37,6 +65,41 @@ export function hexLuminance(hex: string): number {
 
 export function contrastInkOn(bgHex: string): string {
   return hexLuminance(bgHex) > 0.42 ? "#090B10" : "#F8FAFC";
+}
+
+export function resolveCardChrome(
+  theme: ResolvedStyleTheme,
+  accentHex: string,
+): CSSProperties {
+  const borderColor =
+    theme.cardShadowStyle === "hard_offset"
+      ? theme.surfaceBorderHex
+      : theme.isLightSurface
+        ? theme.surfaceBorderHex
+        : theme.cardShadowStyle === "glass"
+          ? `${accentHex}44`
+          : theme.surfaceBorderHex;
+
+  const boxShadow =
+    theme.cardShadowStyle === "hard_offset"
+      ? `6px 6px 0px ${theme.surfaceBorderHex}`
+      : theme.cardShadowStyle === "none"
+        ? "none"
+        : theme.cardShadowStyle === "glass"
+          ? `0 20px 50px -18px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.10)`
+          : theme.isLightSurface
+            ? "0 16px 42px -18px rgba(15, 23, 42, 0.14)"
+            : `0 20px 56px -22px ${accentHex}2A`;
+
+  return {
+    backgroundColor:
+      theme.cardShadowStyle === "glass" ? "rgba(19, 30, 54, 0.76)" : theme.surfaceCardHex,
+    borderWidth: `${theme.cardBorderPx}px`,
+    borderStyle: "solid",
+    borderColor,
+    boxShadow,
+    backdropFilter: theme.cardShadowStyle === "glass" ? "blur(14px)" : undefined,
+  };
 }
 
 export function toneColorForSurface(
@@ -74,17 +137,21 @@ export function toneColorForSurface(
 export function resolveStyleTheme(style?: Timeline["style"] | null): ResolvedStyleTheme {
   if (!style) {
     return {
-      styleId: "dark_macbook_studio_v1",
+      styleId: "dev_macbook_3d",
       surfacePolarity: "dark",
       backgroundHex: "#090B10",
       surfaceCardHex: "#0B101A",
       surfaceBorderHex: "#1E293B",
       textPrimaryHex: "#F8FAFC",
       textMutedHex: "#94A3B8",
-      backdropTexture: "radial_glow",
-      headingFontFamily: FONT_STACK.sans,
+      backdropTexture: "dot_grid",
+      headingFontFamily: FONT_STACK.mono,
       captionStyle: "figma_box",
       captionUppercase: false,
+      cardBorderPx: 1,
+      cardShadowStyle: "soft",
+      calloutSkin: "notification_pill",
+      transitionStyle: "spring_cut",
       letterboxBars: false,
       isLightSurface: false,
     };
@@ -102,6 +169,10 @@ export function resolveStyleTheme(style?: Timeline["style"] | null): ResolvedSty
     headingFontFamily: FONT_STACK[style.font_family_heading ?? "sans"],
     captionStyle: style.caption_style ?? "figma_box",
     captionUppercase: Boolean(style.caption_uppercase),
+    cardBorderPx: style.card_border_px ?? 1,
+    cardShadowStyle: style.card_shadow_style ?? "soft",
+    calloutSkin: style.callout_skin ?? "notification_pill",
+    transitionStyle: style.transition_style ?? "spring_cut",
     letterboxBars: Boolean(style.letterbox_bars),
     isLightSurface: polarity !== "dark",
   };

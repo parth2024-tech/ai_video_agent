@@ -47,11 +47,14 @@ export const EditorialHookShot: React.FC<EditorialHookShotProps> = ({
   const executed = beatElapsedSec >= 0.88;
   const execElapsed = Math.max(0, beatElapsedSec - 0.88);
   const cursorOn = Math.floor(beatElapsedSec * 3.5) % 2 === 0;
+  const beatSpanSec = Math.max(1.2, (beat.end_ms - beat.start_ms) / 1000);
+  const continuousProgressPct = Math.min(100, Math.max(8, Math.round((beatElapsedSec / beatSpanSec) * 100)));
+  const activeTileIdx = Math.floor((beatElapsedSec / beatSpanSec) * Math.max(1, Math.min(4, beat.screen.lines.length)));
 
   return (
     <div
       data-stage-roi="true"
-      className="relative flex w-full flex-col justify-center overflow-hidden rounded-2xl border p-7"
+      className="relative flex w-full flex-col justify-center overflow-hidden rounded-2xl border p-8"
       style={{
         opacity,
         transform: `scale(${scale})`,
@@ -150,17 +153,22 @@ export const EditorialHookShot: React.FC<EditorialHookShotProps> = ({
               style={{
                 opacity: localAlpha,
                 transform: `translateY(${(1 - localAlpha) * 10}px)`,
-                borderColor: executed ? `${color}44` : theme.surfaceBorderHex,
+                borderColor:
+                  executed && idx === activeTileIdx
+                    ? beat.accent_color
+                    : executed
+                      ? `${color}44`
+                      : theme.surfaceBorderHex,
                 backgroundColor: theme.isLightSurface
                   ? "rgba(15, 23, 42, 0.04)"
                   : "rgba(15, 23, 42, 0.88)",
               }}
             >
-              <div className="font-mono text-[19px] font-extrabold" style={{ color }}>
+              <div className="font-mono text-[20px] font-extrabold" style={{ color }}>
                 {line.label}
               </div>
               <div
-                className="mt-1 truncate text-[17px] font-medium"
+                className="mt-1 truncate text-[19px] font-medium"
                 style={{ color: theme.isLightSurface ? theme.textPrimaryHex : "#CBD5E1" }}
               >
                 {line.detail}
@@ -168,6 +176,22 @@ export const EditorialHookShot: React.FC<EditorialHookShotProps> = ({
             </div>
           );
         })}
+      </div>
+
+      {/* Continuous bottom scanline bar prevents Beat 1 mid-beat freeze */}
+      <div
+        className="relative z-10 mt-5 h-2 w-full overflow-hidden rounded-full"
+        style={{
+          backgroundColor: theme.isLightSurface ? "rgba(15, 23, 42, 0.08)" : "rgba(255, 255, 255, 0.08)",
+        }}
+      >
+        <div
+          className="h-full rounded-full"
+          style={{
+            width: `${continuousProgressPct}%`,
+            backgroundColor: beat.accent_color,
+          }}
+        />
       </div>
     </div>
   );

@@ -19,7 +19,13 @@ export type StartMs = number;
 export type EndMs = number;
 export type Eyebrow = string;
 export type ShotType =
-  "laptop_3d" | "kinetic_hook" | "flow_diagram" | "editorial_card" | "bento_metrics" | "split_compare";
+  | "laptop_3d"
+  | "mobile_device"
+  | "kinetic_hook"
+  | "flow_diagram"
+  | "editorial_card"
+  | "bento_metrics"
+  | "split_compare";
 export type CameraMode = "HERO_ISOMETRIC" | "SCREEN_FOCUS" | "KEYBOARD_MACRO" | "WIDE_DESK";
 export type AccentColor = string;
 export type DisplayText = string;
@@ -111,10 +117,17 @@ export type SurfaceCardHex = string;
 export type SurfaceBorderHex = string;
 export type TextPrimaryHex = string;
 export type TextMutedHex = string;
-export type BackdropTexture = "none" | "subtle_grid" | "paper_grain" | "blueprint_grid" | "radial_glow";
+export type BackdropTexture =
+  "none" | "subtle_grid" | "dot_grid" | "paper_grain" | "blueprint_grid" | "radial_glow" | "soft_mesh";
 export type FontFamilyHeading = "sans" | "serif" | "mono";
-export type CaptionStyle = "figma_box" | "marker_highlight" | "word_pop_block" | "minimal_underline";
+export type CaptionStyle =
+  "figma_box" | "marker_highlight" | "word_pop_block" | "minimal_underline" | "clean_subtitle" | "brutalist_sticker";
 export type CaptionUppercase = boolean;
+export type CardBorderPx = number;
+export type CardShadowStyle = "soft" | "hard_offset" | "glass" | "none";
+export type CalloutSkin =
+  "notification_pill" | "stat_badge" | "editorial_footnote" | "brutalist_sticker" | "glass_chip";
+export type TransitionStyle = "spring_cut" | "slide_wipe" | "radial_mask" | "cross_zoom_blur" | "card_shuffle";
 export type LetterboxBars = boolean;
 export type DefaultEasing = string;
 
@@ -238,6 +251,10 @@ export interface VideoStyleSpec {
   font_family_heading?: FontFamilyHeading;
   caption_style?: CaptionStyle;
   caption_uppercase?: CaptionUppercase;
+  card_border_px?: CardBorderPx;
+  card_shadow_style?: CardShadowStyle;
+  callout_skin?: CalloutSkin;
+  transition_style?: TransitionStyle;
   letterbox_bars?: LetterboxBars;
   default_easing?: DefaultEasing;
 }
