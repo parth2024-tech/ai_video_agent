@@ -2,6 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildCaptionBursts, selectActiveBurst } from "../src/components/captionChunks";
 import {
+  cleanBadgeLabel,
+  cleanStageEyebrow,
+  inferCurrencySymbol,
+} from "../src/components/DomainVisuals";
+import {
   checkHorizontalEntranceBounds,
   evaluateVerticalCanvasFill,
 } from "../scripts/validate_safe_zone";
@@ -58,4 +63,32 @@ test("Gate 3 checkHorizontalEntranceBounds blocks horizontal entrance clipping",
   assert.ok(checkHorizontalEntranceBounds({ left: -24, right: 940 }) !== null);
   assert.ok(checkHorizontalEntranceBounds({ left: 100, right: 1068 }) !== null);
   assert.equal(checkHorizontalEntranceBounds({ left: 54, right: 1026 }), null);
+});
+
+test("DomainVisuals strips template meta-labels and infers Indian rupee symbol for UPI/Form 16 topics", () => {
+  assert.equal(cleanStageEyebrow("01 / FEATURE", "Spotlight"), "Spotlight");
+  assert.equal(cleanStageEyebrow("03 / CIBIL ROADMAP", "Spotlight"), "CIBIL ROADMAP");
+  assert.equal(cleanBadgeLabel("TRACK", "UPI Safety"), "UPI Safety");
+  assert.equal(cleanBadgeLabel("BENEFIT", "Tax Guard"), "Tax Guard");
+  assert.equal(cleanBadgeLabel("Form 16", "Tax Guard"), "Form 16");
+
+  const rupeeSymbol = inferCurrencySymbol({
+    id: 1,
+    start_ms: 0,
+    end_ms: 3000,
+    eyebrow: "UPI",
+    shot_type: "mobile_device",
+    camera_mode: "HERO_ISOMETRIC",
+    accent_color: "#0284C7",
+    display_text: "Master Form 16 taxes and UPI scams cleanly.",
+    spoken_text: "Master Form 16 taxes and U-P-I scams cleanly.",
+    highlight_phrase: "Form 16",
+    screen: {
+      window_title: "Paisa Kit",
+      mode: "terminal_remotes",
+      command: "paisakit",
+      lines: [],
+    },
+  });
+  assert.equal(rupeeSymbol, "₹");
 });

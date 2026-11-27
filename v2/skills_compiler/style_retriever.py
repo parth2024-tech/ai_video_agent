@@ -108,7 +108,7 @@ def builtin_design_archetypes() -> dict[str, VideoStyleProfile]:
             card_shadow_style="glass",
             callout_skin="none",
             transition_style="radial_mask",
-            preferred_shot_mix=["mobile_device", "bento_metrics", "hero_metric", "card_stack", "split_compare"],
+            preferred_shot_mix=["kinetic_statement", "mobile_device", "bento_metrics", "hero_metric", "card_stack", "split_compare"],
             pacing_profile="silky_minimal",
             preferred_skill_categories=["camera_move", "motion_graphics"],
             default_easing="cubic-bezier(0.16, 1, 0.3, 1)",

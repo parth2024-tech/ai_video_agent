@@ -361,8 +361,11 @@ class TestMultiStyleSystem(unittest.TestCase):
             self.assertGreaterEqual(lum, 0.72, f"{sid} background luminance {lum:.3f} must be >= 0.72")
         self.assertLessEqual(relative_luminance(archetypes["dev_macbook_3d"].background_hex), 0.18)
 
-        spoken_brand = normalize_for_tts("paisakit-hub simplifies UPI tracking daily.")
+        spoken_brand = normalize_for_tts("paisakit-hub simplifies UPI, CIBIL, and NIFTY tracking daily.")
         self.assertIn("paisa kit", spoken_brand.lower())
+        self.assertIn("sibil", spoken_brand.lower())
+        self.assertNotIn("C-I-B-I-L", spoken_brand)
+        self.assertIn("nifty", spoken_brand.lower())
         self.assertNotIn("hub", spoken_brand.lower())
         self.assertEqual(normalize_identifier_for_speech("MyBudgetApp-repo"), "My Budget App")
 
@@ -493,15 +496,41 @@ class TestMultiStyleSystem(unittest.TestCase):
         self.assertFalse(frozen_rep.passed)
         self.assertGreaterEqual(frozen_rep.max_consecutive_frozen, 3)
 
-        # Moving lower stage across windows -> PASSED!
+        # Dense moving stage across windows -> PASSED!
         moving_frames = []
         for k in range(6):
             frame = np.full((320, 180, 3), 24, dtype=np.uint8)
-            x0 = 20 + k * 14
-            frame[120:220, x0 : x0 + 60, :] = 220
+            # Populate stage card interior structure across tiles
+            frame[72:130, 18:162, :] = 210
+            frame[90:104, 28:145, :] = 40
+            frame[150:255, 18:162, :] = 180
+            frame[168:186, 28:145, :] = 60
+            # Distinct localized state-change toggle/bar motion inside lower card half
+            x0 = 24 + k * 20
+            frame[200:245, x0 : x0 + 48, :] = 250
             moving_frames.append(frame)
         moving_rep = evaluate_dead_frame_continuity_frames(1, moving_frames, caption_mask_ratio=0.18)
-        self.assertTrue(moving_rep.passed)
+        self.assertTrue(moving_rep.passed, moving_rep)
+
+        # Ambient-drift loophole (global +1.2 luma uniform tint drift, 0 localized UI spikes) -> REJECTED!
+        drift_frames = [
+            np.full((320, 180, 3), 40 + k * 2, dtype=np.uint8)
+            for k in range(6)
+        ]
+        drift_rep = evaluate_dead_frame_continuity_frames(1, drift_frames, caption_mask_ratio=0.18)
+        self.assertFalse(drift_rep.passed)
+        self.assertIn("ambient-drift loophole", drift_rep.reason or "")
+
+        # Hollow interior card (>65% empty flat tiles even with moving bottom sliver) -> REJECTED!
+        hollow_frames = []
+        for k in range(6):
+            frame = np.full((320, 180, 3), 240, dtype=np.uint8)
+            x0 = 20 + k * 18
+            frame[232:252, x0 : x0 + 40, :] = 40
+            hollow_frames.append(frame)
+        hollow_rep = evaluate_dead_frame_continuity_frames(1, hollow_frames, caption_mask_ratio=0.18)
+        self.assertFalse(hollow_rep.passed)
+        self.assertIn("hollow interior", hollow_rep.reason or "")
 
         # Layer C repair injects 3 spaced cues + smooth_zoom_in_v1
         beat_dict = {"id": 1, "start_ms": 0, "end_ms": 4000, "shot_type": "bento_metrics"}
@@ -509,3 +538,65 @@ class TestMultiStyleSystem(unittest.TestCase):
         inject_continuity_repair_cues(beat_dict, skills_map)
         self.assertEqual(len(beat_dict["micro_cues"]), 3)
         self.assertEqual(beat_dict["skill_id"], "smooth_zoom_in_v1")
+
+    def test_narrative_opener_ban_template_labels_and_bare_hero_metric_critic(self) -> None:
+        mobile_style = builtin_design_archetypes()["mobile_glass_frame"]
+        facts = RepoFacts(
+            source_url="https://github.com/parth2024-tech/paisakit-hub",
+            owner="parth2024-tech",
+            repo_name="paisakit-hub",
+            tagline="Personal finance app",
+            stars=5,
+            stars_display="5",
+            license="MIT",
+            primary_language="TypeScript",
+            languages=["TypeScript"],
+            binary_names=["paisakit-hub"],
+            cli_commands=["npm run dev"],
+            benchmarks_and_numbers=[],
+            verified_numbers=["5", "750"],
+            key_features=["UPI tracking", "CIBIL 750+ score", "Tax guide"],
+            readme_excerpt="UPI tracking, CIBIL 750+, Tax guide for everyday money",
+            facts_sha256="pk2",
+        )
+        shots = ["mobile_device", "bento_metrics", "hero_metric", "card_stack", "split_compare", "mobile_device"]
+        beats = []
+        for idx in range(1, 7):
+            dt = (
+                "Paisakit cuts confusing financial clutter."
+                if idx == 1
+                else "Paisakit teaches UPI safety steps clearly while preventing digital fraud daily."
+                if idx < 6
+                else "Try Paisakit today for CIBIL habits and simple tax math."
+            )
+            beats.append(
+                BeatPlan(
+                    id=idx,
+                    eyebrow=f"0{idx} / FEATURE",
+                    shot_type=shots[idx - 1],  # type: ignore[arg-type]
+                    display_text=dt,
+                    spoken_text=normalize_for_tts(dt),
+                    highlight_phrase="UPI safety" if 1 < idx < 6 else ("Paisakit" if idx == 1 else "Try Paisakit"),
+                    camera_mode="HERO_ISOMETRIC",
+                    accent_color="#0284C7",
+                    notification=NotificationSpec(title="Step", body=f"Guide {idx} active"),
+                    screen=ScreenSpec(
+                        window_title="Paisa Kit",
+                        mode="terminal_remotes",
+                        command="npm run dev",
+                        subtitle="Money check",
+                        metric_value="Taxes" if idx == 3 else "MIT",
+                        lines=[
+                            ScreenLineSpec(label="TRACK" if idx == 2 else f"TAG{idx}", detail=f"CIBIL milestone check {idx}", tone="cyan"),
+                            ScreenLineSpec(label="BENEFIT" if idx == 2 else f"RULE{idx}", detail=f"Tax rule check {idx}", tone="emerald"),
+                        ],
+                    ),
+                )
+            )
+        plan = ScriptPlan(topic="paisakit", product_name="paisakit-hub", beats=beats)
+        res = evaluate_script_plan(plan, facts, style=mobile_style)
+        self.assertTrue(any("Sentence opener repetition" in v for v in res.violations), res.violations)
+        self.assertTrue(any("banned developer/slide tag 'TRACK'" in v for v in res.violations), res.violations)
+        self.assertTrue(any("banned developer/slide tag 'BENEFIT'" in v for v in res.violations), res.violations)
+        self.assertTrue(any("(hero_metric)" in v for v in res.violations), res.violations)
+        self.assertTrue(any("kinetic_statement" in v for v in res.violations), res.violations)

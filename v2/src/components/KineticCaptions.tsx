@@ -6,6 +6,7 @@ import {
   selectActiveBurst,
   type TimedDisplayWord,
 } from "./captionChunks";
+import { cleanStageEyebrow } from "./DomainVisuals";
 import {
   contrastInkOn,
   hexLuminance,
@@ -361,7 +362,9 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
           className="font-mono text-[15px] font-semibold tracking-wider uppercase"
           style={{ color: theme.textMutedHex }}
         >
-          {beat.eyebrow}
+          {theme.styleId === "dev_macbook_3d"
+            ? beat.eyebrow
+            : cleanStageEyebrow(beat.eyebrow, beat.screen.metric_label ?? "Spotlight")}
           {showDebugCamera ? ` · ${beat.camera_mode}` : ""}
         </span>
       </div>

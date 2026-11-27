@@ -76,6 +76,7 @@ def build_timeline_dict(
         if b.notification is not None:
             beat_dict["notification"] = b.notification.model_dump()
         beat_dict["show_callout"] = bool(getattr(b, "show_callout", True))
+        beat_dict["surface_mode"] = str(getattr(b, "surface_mode", "default"))
         raw_cues = getattr(b, "micro_cues", None) or []
         beat_dict["micro_cues"] = [
             c.model_dump() if hasattr(c, "model_dump") else dict(c) for c in raw_cues
@@ -399,7 +400,7 @@ def run_v2_pipeline(
     )
     for dr in dead_reports:
         print(
-            f"    -> Continuity Beat {dr.beat_id}: frozen={dr.frozen_windows}/{dr.windows_checked} ({dr.frozen_fraction*100:.0f}%), streak={dr.max_consecutive_frozen}, pass={dr.passed}"
+            f"    -> Continuity Beat {dr.beat_id}: frozen={dr.frozen_windows}/{dr.windows_checked} ({dr.frozen_fraction*100:.0f}%), streak={dr.max_consecutive_frozen}, spikes={dr.localized_spikes}, blank={dr.interior_blank_ratio*100:.0f}%, pass={dr.passed}"
         )
     if any(b.get("skill_id") for b in timeline.get("beats", [])):
         audits = audit_and_refine_rendered_skills(

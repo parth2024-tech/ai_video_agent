@@ -57,6 +57,7 @@ export type SfxHint = "soft_tap" | "ui_pop" | "tick" | "none";
 export type CueMs = number | null;
 export type MicroCues = MicroCue[];
 export type ShowCallout = boolean;
+export type SurfaceMode = "default" | "inverted";
 export type Word = string;
 export type StartMs1 = number;
 export type EndMs1 = number;
@@ -181,6 +182,7 @@ export interface Beat {
   skill_id?: SkillId;
   micro_cues?: MicroCues;
   show_callout?: ShowCallout;
+  surface_mode?: SurfaceMode;
 }
 export interface Notification {
   title: Title;

@@ -20,7 +20,8 @@ STACK_WORD_RE = re.compile(
     r"\b(?:typescript|javascript|react|next\.?js|python|node(?:\.js)?)\b",
     re.IGNORECASE,
 )
-BANNED_DEV_LABELS = {"MODE", "CORE", "OUT", "ACTION", "CMD"}
+BANNED_DEV_LABELS = {"MODE", "CORE", "OUT", "ACTION", "CMD", "TRACK", "BENEFIT", "PROOF"}
+HERO_METRIC_VALUE_RE = re.compile(r"(?:\d|vs\b|/|%|\+|zero\b|instant\b|free\b|emi\b|tax\b|750)", re.IGNORECASE)
 DEV_CLI_DETAIL_RE = re.compile(
     r"^(?:npm|pnpm|yarn|bun|npx|cargo|pip)\s+(?:run|install|start|build|dev|test)\b",
     re.IGNORECASE,
@@ -197,13 +198,13 @@ def _text_matches_feature_tokens(text: str, feature_tokens: set[str]) -> bool:
 
 
 def prioritize_feature_tokens(feature_tokens: set[str], limit: int = 8) -> list[str]:
-    """Order concrete product/domain nouns cleanly first (3..9 chars before verbose multi-word/gerund adjectives)."""
+    """Order crisp domain nouns (3..7 chars) cleanly before verbose adjectives/gerunds."""
     return sorted(
         feature_tokens,
         key=lambda t: (
             any(ch.isdigit() for ch in t) or t.startswith("-"),
-            t.endswith("ing") or len(t) > 9,
-            -len(t) if len(t) <= 9 else len(t),
+            t.endswith("ing") or len(t) > 7,
+            len(t),
             t,
         ),
     )[:limit]
@@ -288,8 +289,25 @@ def evaluate_script_plan(
                 violations.append(
                     f"Anti-monotony: Beats {beats[idx_s].id}..{beats[idx_s + 2].id} repeat shot_type='{beats[idx_s].shot_type}' 3 times in a row."
                 )
+        if style is not None and style.preferred_shot_mix and style.preferred_shot_mix[0] == "kinetic_statement":
+            if beats and beats[0].shot_type != "kinetic_statement":
+                violations.append("Beat 1 must open on a full-bleed 'kinetic_statement' hook for visual contrast.")
+
+    if len(beats) >= 5:
+        opener_ids: dict[str, list[int]] = {}
+        for b in beats:
+            m_open = re.match(r"^\s*([A-Za-z0-9']+)", b.display_text)
+            if m_open:
+                w = m_open.group(1).lower()
+                opener_ids.setdefault(w, []).append(b.id)
+        for word_open, ids_open in opener_ids.items():
+            if len(ids_open) > 2:
+                violations.append(
+                    f"Sentence opener repetition: '{word_open}' starts Beats {ids_open} (max 2 allowed; rewrite Beats {ids_open[1:]} with distinct hooks/verbs)."
+                )
 
     stack_mentions = 0
+    stack_hits: list[str] = []
 
     cam_modes_3d = {b.camera_mode for b in beats if b.shot_type == "laptop_3d"}
     if sum(1 for b in beats if b.shot_type == "laptop_3d") >= 2 and len(cam_modes_3d) < 2:
@@ -414,16 +432,19 @@ def evaluate_script_plan(
                 violations.append(
                     f"Beat {b.id}: shot_type 'laptop_3d' is banned for non-dev style '{style.style_id}'."
                 )
-            stack_blob = " ".join(
-                [
-                    b.display_text,
-                    b.screen.subtitle or "",
-                    *(f"{l.label} {l.detail}" for l in b.screen.lines),
-                    b.notification.title if b.notification else "",
-                    b.notification.body if b.notification else "",
-                ]
-            )
-            stack_mentions += len(STACK_WORD_RE.findall(stack_blob))
+            stack_fields = [
+                ("display_text", b.display_text),
+                ("subtitle", b.screen.subtitle or ""),
+                *((f"lines[{idx_l}]", f"{l.label} {l.detail}") for idx_l, l in enumerate(b.screen.lines)),
+                ("notification.title", b.notification.title if b.notification else ""),
+                ("notification.body", b.notification.body if b.notification else ""),
+            ]
+            for fld_name, fld_val in stack_fields:
+                matches = STACK_WORD_RE.findall(fld_val)
+                if matches:
+                    stack_mentions += len(matches)
+                    for m_tok in matches:
+                        stack_hits.append(f"Beat {b.id}.{fld_name}='{m_tok}'")
             if b.shot_type != "laptop_3d":
                 for idx_l, line in enumerate(b.screen.lines):
                     lbl_up = line.label.strip().upper()
@@ -435,6 +456,12 @@ def evaluate_script_plan(
                         violations.append(
                             f"Beat {b.id} (screen.lines[{idx_l}]): raw CLI install/run text '{line.detail}' belongs only in laptop_3d."
                         )
+            if b.shot_type == "hero_metric":
+                mv_str = (b.screen.metric_value or "").strip()
+                if not mv_str or not re.search(r"(?:\d|vs\b|/|%|\+|zero\b|free\b|instant\b)", mv_str, re.IGNORECASE):
+                    violations.append(
+                        f"Beat {b.id} (hero_metric): metric_value '{mv_str}' must show a real figure, ratio, or comparison (e.g. '750+', 'Old vs New', '0% EMI'), not a bare generic noun."
+                    )
 
         line_blob = " ".join(f"{l.label} {l.detail}" for l in b.screen.lines)
         if line_blob.strip():
@@ -532,8 +559,9 @@ def evaluate_script_plan(
             )
 
     if is_non_dev_style and stack_mentions > 1:
+        hits_str = ", ".join(stack_hits[:6])
         violations.append(
-            f"Stack-word spam: non-dev video mentions stack terms (TypeScript/React/Python/etc.) {stack_mentions} times (max 1 allowed)."
+            f"Stack-word spam: non-dev video mentions stack terms (TypeScript/React/Python/etc.) {stack_mentions} times [{hits_str}] (max 1 allowed)."
         )
 
     # Phase 3: Deterministic Learned Skill Existence, Cooldown, Restraint Budget & Duration Fit

@@ -170,6 +170,7 @@ class Beat(BaseModel):
     skill_id: Optional[str] = Field(default=None, pattern=r"^[a-z][a-z0-9_]{2,63}$")
     micro_cues: list[MicroCue] = Field(default_factory=list)
     show_callout: bool = Field(default=True)
+    surface_mode: Literal["default", "inverted"] = Field(default="default")
 
 
 class WordTiming(BaseModel):

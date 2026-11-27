@@ -223,6 +223,10 @@ export async function validateTimelineAndSafeZone(options: {
           ms: Math.min(beat.end_ms - 1, Math.round(beat.start_ms + beatSpan * 0.65)),
         },
         {
+          label: "late",
+          ms: Math.min(beat.end_ms - 1, Math.round(beat.start_ms + beatSpan * 0.9)),
+        },
+        {
           label: "transition",
           ms: Math.max(beat.start_ms, beat.end_ms - 120),
         },
@@ -425,7 +429,7 @@ export async function validateTimelineAndSafeZone(options: {
   };
 
   console.log(
-    `✅ [Peak-Envelope + Sibling + ROI Critic] Passed ${metrics.sampledFrames} frames (6/beat) | ` +
+    `✅ [Peak-Envelope + Sibling + ROI Critic] Passed ${metrics.sampledFrames} frames (7/beat) | ` +
       `${metrics.overflowChecks} overflow, ${metrics.safeZoneChecks} safe-zone, ${metrics.siblingPairChecks} sibling-pairs | ` +
       `minFill=${(metrics.minVerticalFillRatio * 100).toFixed(1)}% maxGap=${(metrics.maxVerticalGapRatio * 100).toFixed(1)}% | ` +
       `minRoiStd=${metrics.minScreenRoiStd.toFixed(2)} (>5.0) | ` +

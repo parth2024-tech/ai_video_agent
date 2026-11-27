@@ -96,6 +96,7 @@ class BeatPlan(BaseModel):
     skill_id: Optional[str] = Field(default=None, pattern=r"^[a-z][a-z0-9_]{2,63}$")
     micro_cues: list[MicroCue] = Field(default_factory=list)
     show_callout: bool = Field(default=True)
+    surface_mode: Literal["default", "inverted"] = Field(default="default")
 
 
 class ScriptPlan(BaseModel):
@@ -132,6 +133,7 @@ def apply_style_to_script_plan(
                 style.callout_skin != "none"
                 and (beat.shot_type not in full_bleed or idx == len(updated.beats) - 1)
             )
+            beat.surface_mode = "inverted" if idx in (2, 4) and style.surface_polarity in ("light", "warm_paper") else "default"
         if not beat.micro_cues:
             beat.micro_cues = default_cues_for_beat(beat.shot_type, beat.display_text)
         if available_skill_ids and beat.skill_id is None:

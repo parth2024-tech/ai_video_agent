@@ -9,6 +9,7 @@ import {
 import type { Timeline } from "../../schema/timeline";
 import { BentoMetricsShot } from "../components/BentoMetricsShot";
 import { CardStackStage } from "../components/CardStackStage";
+import { resolvePolarityTheme } from "../components/DomainVisuals";
 import { EditorialCardShot } from "../components/EditorialCardShot";
 import { EditorialHookShot } from "../components/EditorialHookShot";
 import { FlowDiagramShot } from "../components/FlowDiagramShot";
@@ -80,9 +81,13 @@ export const TechReelV2: React.FC<TechReelV2Props> = ({
   const beatLocalFrame = Math.max(0, frame - beatStartFrame);
   const isFirstBeat = activeBeat.id === timeline.beats[0].id;
 
-  const theme = React.useMemo(
+  const baseTheme = React.useMemo(
     () => resolveStyleTheme(timeline.style),
     [timeline.style],
+  );
+  const theme = React.useMemo(
+    () => resolvePolarityTheme(baseTheme, activeBeat),
+    [baseTheme, activeBeat],
   );
 
   // Dynamic Transition Library matched cleanly to theme.transitionStyle

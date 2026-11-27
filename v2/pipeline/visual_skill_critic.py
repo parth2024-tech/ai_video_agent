@@ -667,19 +667,56 @@ class DeadFrameReport:
     frozen_windows: int
     frozen_fraction: float
     max_consecutive_frozen: int
+    localized_spikes: int = 0
+    interior_blank_ratio: float = 0.0
     window_mads: list[float] = field(default_factory=list)
     passed: bool = True
     reason: Optional[str] = None
+
+
+def compute_interior_blank_tile_ratio(frame_rgb: np.ndarray) -> float:
+    """
+    Partition the central interior stage (y in [22%, 82%], x in [8%, 92%]) into a 4x3 grid
+    and return the fraction of tiles that are empty flat fill (std <= 4.0 and edge_mean <= 1.2).
+    """
+    h, w = frame_rgb.shape[:2]
+    y0, y1 = max(0, int(round(h * 0.22))), min(h, int(round(h * 0.82)))
+    x0, x1 = max(0, int(round(w * 0.08))), min(w, int(round(w * 0.92)))
+    roi = frame_rgb[y0:y1, x0:x1]
+    if roi.shape[0] < 16 or roi.shape[1] < 16:
+        return 0.0
+    gray = roi.mean(axis=2, dtype=np.float32)
+    rows, cols = 4, 3
+    empty_tiles = 0
+    total_tiles = rows * cols
+    rh = max(4, gray.shape[0] // rows)
+    cw = max(4, gray.shape[1] // cols)
+    for r in range(rows):
+        for c in range(cols):
+            tile = gray[r * rh : min(gray.shape[0], (r + 1) * rh), c * cw : min(gray.shape[1], (c + 1) * cw)]
+            if tile.shape[0] < 2 or tile.shape[1] < 2:
+                empty_tiles += 1
+                continue
+            std = float(np.std(tile))
+            gx = float(np.mean(np.abs(tile[:, 1:] - tile[:, :-1])))
+            gy = float(np.mean(np.abs(tile[1:, :] - tile[:-1, :])))
+            if std <= 4.0 and (gx + gy) <= 1.2:
+                empty_tiles += 1
+    return empty_tiles / total_tiles
 
 
 def evaluate_dead_frame_continuity_frames(
     beat_id: int,
     frames: list[np.ndarray],
     caption_mask_ratio: float = 0.18,
+    check_interior_density: bool = True,
 ) -> DeadFrameReport:
     """
     Gate 2: Evaluate sequential 0.5s window motion energy with the top 18% Caption Zone masked out.
-    Rejects beats where >35% of windows are frozen (MAD<0.8 & flow<0.25) or >=3 consecutive windows (1.5s) freeze.
+    Rejects:
+      - >35% frozen windows or >=3 consecutive frozen windows
+      - Pure global ambient-drift loops lacking >=2 localized state-change spikes (sub-region MAD > 2.5x drift baseline)
+      - Hollow/empty interior stages where >65% of interior 4x3 tiles lack visual structure
     """
     if len(frames) < 2:
         return DeadFrameReport(
@@ -691,16 +728,38 @@ def evaluate_dead_frame_continuity_frames(
             passed=True,
         )
 
-    h = frames[0].shape[0]
+    h, w = frames[0].shape[:2]
     mask_y = min(h - 4, max(0, int(round(h * caption_mask_ratio))))
     cropped = [f[mask_y:, :, :] for f in frames]
+    ch, cw = cropped[0].shape[:2]
 
     window_mads: list[float] = []
     frozen_flags: list[bool] = []
+    localized_spikes = 0
+
     for idx in range(len(cropped) - 1):
-        mad, flow = compute_motion_energy(cropped[idx], cropped[idx + 1])
+        a = cropped[idx]
+        b = cropped[idx + 1]
+        mad, flow = compute_motion_energy(a, b)
         window_mads.append(round(mad, 3))
         frozen_flags.append(mad < 0.8 and flow < 0.25)
+
+        # Split stage into 3x2 grid to distinguish localized UI state transitions from uniform global zoom drift
+        region_mads: list[float] = []
+        r_step = max(2, ch // 3)
+        c_step = max(2, cw // 2)
+        for rr in range(3):
+            for cc in range(2):
+                ra = a[rr * r_step : min(ch, (rr + 1) * r_step), cc * c_step : min(cw, (cc + 1) * c_step)]
+                rb = b[rr * r_step : min(ch, (rr + 1) * r_step), cc * c_step : min(cw, (cc + 1) * c_step)]
+                if ra.size > 0:
+                    rmad = float(np.mean(np.abs(ra.astype(np.float32) - rb.astype(np.float32))))
+                    region_mads.append(rmad)
+        if region_mads:
+            med_region = float(np.median(region_mads))
+            max_region = max(region_mads)
+            if max_region >= max(2.0, med_region * 2.5) and (max_region - med_region) >= 1.5:
+                localized_spikes += 1
 
     windows_checked = len(frozen_flags)
     frozen_windows = sum(1 for x in frozen_flags if x)
@@ -715,18 +774,33 @@ def evaluate_dead_frame_continuity_frames(
         else:
             cur_streak = 0
 
-    reason: Optional[str] = None
+    mid_frame = frames[len(frames) // 2]
+    blank_ratio = compute_interior_blank_tile_ratio(mid_frame) if check_interior_density else 0.0
+    required_spikes = 2 if windows_checked >= 4 else 1
+
+    reasons: list[str] = []
     if frozen_fraction > 0.35 or max_streak >= 3:
-        reason = (
-            f"Beat {beat_id} frozen stage: {frozen_windows}/{windows_checked} windows "
-            f"({frozen_fraction * 100:.0f}%, max_streak={max_streak}, window_mads={window_mads})."
+        reasons.append(
+            f"frozen windows {frozen_windows}/{windows_checked} ({frozen_fraction * 100:.0f}%, streak={max_streak})"
         )
+    if localized_spikes < required_spikes:
+        reasons.append(
+            f"ambient-drift loophole: only {localized_spikes}/{required_spikes} localized UI motion spikes (mads={window_mads})"
+        )
+    if check_interior_density and blank_ratio > 0.65:
+        reasons.append(
+            f"hollow interior stage: {blank_ratio * 100:.0f}% (>65%) empty tiles"
+        )
+
+    reason = f"Beat {beat_id} Gate 2 failed: {'; '.join(reasons)}." if reasons else None
     return DeadFrameReport(
         beat_id=beat_id,
         windows_checked=windows_checked,
         frozen_windows=frozen_windows,
         frozen_fraction=round(frozen_fraction, 3),
         max_consecutive_frozen=max_streak,
+        localized_spikes=localized_spikes,
+        interior_blank_ratio=round(blank_ratio, 3),
         window_mads=window_mads,
         passed=reason is None,
         reason=reason,

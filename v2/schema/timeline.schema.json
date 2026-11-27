@@ -147,6 +147,15 @@
           "default": true,
           "title": "Show Callout",
           "type": "boolean"
+        },
+        "surface_mode": {
+          "default": "default",
+          "enum": [
+            "default",
+            "inverted"
+          ],
+          "title": "Surface Mode",
+          "type": "string"
         }
       },
       "required": [

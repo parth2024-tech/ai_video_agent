@@ -2,6 +2,14 @@ import React from "react";
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import type { Beat } from "../../schema/timeline";
 import {
+  cleanBadgeLabel,
+  cleanStageEyebrow,
+  DomainVectorGlyph,
+  inferCurrencySymbol,
+  InteractiveToggleSwitch,
+  pickDomainGlyphKind,
+} from "./DomainVisuals";
+import {
   computeAmbientMotion,
   getActiveCueTargetIndex,
   getCueItemSpring,
@@ -23,9 +31,9 @@ type MobileDeviceStageProps = {
 };
 
 /**
- * HeroPhoneStage: Tall 9:19.5 centered frameless mobile canvas (~60% frame height).
- * Eliminates flanking duplicate cards so all proof lives interactively inside crisp mobile UI
- * with word-synced touch ripples, scroll choreography, and subtle continuous ambient motion.
+ * HeroPhoneStage: Dense, interactive 9:19.5 frameless smartphone UI (~60% vertical height).
+ * Uses domain-aware currency/icons, spring toggles, cue-synced active tiles, and a populated
+ * lower control deck so zero white dead-space remains at the bottom of the screen.
  */
 export const MobileDeviceStage: React.FC<MobileDeviceStageProps> = ({
   beat,
@@ -46,42 +54,44 @@ export const MobileDeviceStage: React.FC<MobileDeviceStageProps> = ({
     fps,
     config: { damping: 19, stiffness: 170 },
   });
-  const entranceY = isBeatOpening ? 0 : interpolate(phoneSpring, [0, 1], [18, 0]);
+  const entranceY = isBeatOpening ? 0 : interpolate(phoneSpring, [0, 1], [16, 0]);
 
   const ambient = computeAmbientMotion(beatElapsedSec, beatDurationSec);
   const cues = resolveBeatCues(beat);
-  const lines = beat.screen.lines.slice(0, 4);
+  const lines = beat.screen.lines.slice(0, 3);
   const { activeIndex, activeCue } = getActiveCueTargetIndex(
     cues,
     currentMs,
     Math.max(1, lines.length),
   );
 
-  // Discrete touch ripple triggered when each micro-cue hits
   const tapCue = activeCue ?? cues[0];
   const tapPulse = tapCue ? getCuePulse(currentMs, tapCue.cue_ms, 700) : 0;
-  const rippleRadius = interpolate(tapPulse, [0, 1], [10, 56]);
+  const rippleRadius = interpolate(tapPulse, [0, 1], [10, 52]);
   const rippleOpacity = tapPulse;
-  const targetRippleY = 390 + activeIndex * 144;
-
-  // Continuous smooth vertical scroll shift inside phone feed
-  const feedScrollY = interpolate(
-    ambient.progress,
-    [0, 1],
-    [0, lines.length > 3 ? -42 : -14],
-  );
+  const targetRippleY = 395 + activeIndex * 144;
 
   const badgeInk = contrastInkOn(beat.accent_color);
-  const baseProgress = beat.screen.progress_pct ?? 72;
-  const animatedPct = Math.round(
-    interpolate(ambient.progress, [0, 1], [Math.max(22, baseProgress - 24), baseProgress]),
+  const currency = inferCurrencySymbol(beat);
+  const glyphKind = pickDomainGlyphKind(
+    `${beat.display_text} ${beat.screen.subtitle ?? ""} ${beat.screen.metric_label ?? ""}`,
   );
+  const cleanTitle = cleanStageEyebrow(beat.eyebrow, beat.screen.window_title);
+  const rawFooter = beat.screen.subtitle ?? beat.screen.window_title;
+  const cleanFooter =
+    rawFooter.length <= 24
+      ? rawFooter
+      : rawFooter.slice(0, 24).replace(/\s+\S*$/, "").trim() || rawFooter.slice(0, 24);
 
-  const phoneShellBg = theme.isLightSurface ? "#FFFFFF" : "#0B1120";
-  const phoneInnerBg = theme.isLightSurface ? "#F8FAFC" : "#0F172A";
-  const phoneTileBg = theme.isLightSurface ? "#FFFFFF" : "#162238";
-  const phoneBorder = theme.isLightSurface ? "#CBD5E1" : `${beat.accent_color}45`;
+  const phoneShellBg = theme.isLightSurface ? "#FFFFFF" : "#0F172A";
+  const phoneInnerBg = theme.isLightSurface ? "#F8FAFC" : "#111B2E";
+  const phoneTileBg = theme.isLightSurface ? "#FFFFFF" : "#1B2942";
+  const phoneBorder = theme.isLightSurface ? "#CBD5E1" : `${beat.accent_color}55`;
+  const toggleCueMs = beat.start_ms + Math.round((beat.end_ms - beat.start_ms) * 0.42);
   const glareX = interpolate(ambient.progress, [0, 1], [-120, 620]);
+  const gentleDriftX = ambient.driftX * 0.25;
+  const gentleDriftY = ambient.driftY * 0.25;
+  const gentleScale = 1 + (ambient.pushScale - 1) * 0.35;
 
   return (
     <div
@@ -91,7 +101,7 @@ export const MobileDeviceStage: React.FC<MobileDeviceStageProps> = ({
       <div
         className="relative flex h-[1120px] w-[560px] flex-col overflow-hidden rounded-[54px] p-5"
         style={{
-          transform: `translate(${ambient.driftX}px, ${entranceY + ambient.driftY}px) scale(${ambient.pushScale})`,
+          transform: `translate(${gentleDriftX}px, ${entranceY + gentleDriftY}px) scale(${gentleScale})`,
           backgroundColor: phoneShellBg,
           border: `4px solid ${phoneBorder}`,
           boxShadow: theme.isLightSurface
@@ -99,9 +109,9 @@ export const MobileDeviceStage: React.FC<MobileDeviceStageProps> = ({
             : `0 36px 90px -20px rgba(0, 0, 0, 0.72), 0 0 48px -12px ${beat.accent_color}30`,
         }}
       >
-        {/* Subtle glass specular sheen moving gently during the beat */}
+        {/* Specular glass sheen */}
         <div
-          className="pointer-events-none absolute inset-y-0 z-20 w-28 -skew-x-12 opacity-20"
+          className="pointer-events-none absolute inset-y-0 z-20 w-24 -skew-x-12 opacity-[0.06]"
           style={{
             transform: `translateX(${glareX}px)`,
             background:
@@ -109,9 +119,9 @@ export const MobileDeviceStage: React.FC<MobileDeviceStageProps> = ({
           }}
         />
 
-        {/* Status Bar + Dynamic Island */}
+        {/* Status Bar */}
         <div
-          className="mb-4 flex items-center justify-between px-4 pt-1 font-mono text-[15px] font-bold"
+          className="mb-3 flex items-center justify-between px-4 pt-1 font-mono text-[15px] font-bold"
           style={{ color: theme.textMutedHex }}
         >
           <span>9:41</span>
@@ -122,26 +132,26 @@ export const MobileDeviceStage: React.FC<MobileDeviceStageProps> = ({
           <span style={{ color: beat.accent_color }}>LIVE</span>
         </div>
 
-        {/* App Viewport Container */}
+        {/* App Viewport */}
         <div
-          className="relative flex flex-1 flex-col overflow-hidden rounded-[38px] p-5"
+          className="relative flex flex-1 flex-col justify-between overflow-hidden rounded-[38px] p-5"
           style={{
             backgroundColor: phoneInnerBg,
             border: `1px solid ${theme.surfaceBorderHex}`,
           }}
         >
           {/* App Top Bar */}
-          <div className="mb-4 flex items-center justify-between">
+          <div className="flex items-center justify-between gap-3">
             <div className="min-w-0 flex-1">
               <div
-                className="font-mono text-[14px] font-bold tracking-wider uppercase"
-                style={{ color: theme.textMutedHex }}
+                className="truncate font-mono text-[13px] font-extrabold tracking-wider uppercase"
+                style={{ color: beat.accent_color }}
               >
-                {beat.eyebrow}
+                {cleanTitle}
               </div>
               <div
                 data-overflow-check="true"
-                className="truncate text-[26px] font-black tracking-tight"
+                className="py-0.5 text-[24px] leading-tight font-black tracking-tight"
                 style={{
                   fontFamily: theme.headingFontFamily,
                   color: theme.textPrimaryHex,
@@ -151,66 +161,62 @@ export const MobileDeviceStage: React.FC<MobileDeviceStageProps> = ({
               </div>
             </div>
             <div
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl"
+              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-[24px] font-black"
               style={{
                 backgroundColor: `${beat.accent_color}1F`,
                 color: beat.accent_color,
               }}
             >
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-              </svg>
+              {currency}
             </div>
           </div>
 
-          {/* Primary In-Phone Hero Card */}
+          {/* Primary In-Phone Focal Banner with Vector Anchor */}
           <div
-            className="mb-5 rounded-3xl p-5"
+            className="relative flex items-center justify-between overflow-hidden rounded-3xl p-5"
             style={{
               backgroundColor: beat.accent_color,
               color: badgeInk,
               boxShadow: `0 18px 40px -16px ${beat.accent_color}88`,
             }}
           >
-            <div className="font-mono text-[14px] font-extrabold tracking-wider uppercase opacity-85">
-              {beat.screen.metric_label ?? "ACTIVE INSIGHT"}
-            </div>
-            <div
-              data-overflow-check="true"
-              className="mt-1 py-1 text-[34px] leading-[1.15] font-black tracking-tight"
-            >
-              {beat.screen.metric_value ?? beat.screen.subtitle ?? "Verified Ready"}
-            </div>
-            <div className="mt-3.5 h-3 w-full overflow-hidden rounded-full bg-black/20">
+            <div className="min-w-0 flex-1 pr-3">
+              <div className="font-mono text-[13px] font-extrabold tracking-wider uppercase opacity-85">
+                {cleanBadgeLabel(beat.screen.metric_label ?? "", "Live Insight")}
+              </div>
               <div
-                className="h-full rounded-full"
-                style={{
-                  width: `${animatedPct}%`,
-                  backgroundColor: badgeInk,
-                }}
-              />
+                data-overflow-check="true"
+                className="mt-1 py-1 text-[34px] leading-[1.15] font-black tracking-tight"
+              >
+                {beat.screen.metric_value ?? beat.screen.subtitle ?? "Verified Ready"}
+              </div>
+            </div>
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-white/18">
+              <DomainVectorGlyph kind={glyphKind} size={38} color={badgeInk} strokeWidth={2.4} />
             </div>
           </div>
 
-          {/* Interactive Feed Items triggered sequentially by micro_cues */}
-          <div
-            className="relative flex flex-1 flex-col gap-3.5"
-            style={{ transform: `translateY(${feedScrollY}px)` }}
-          >
+          {/* Interactive Cue-Driven Rows */}
+          <div className="flex flex-col gap-3">
             {lines.map((line, idx) => {
-              const itemSpring = getCueItemSpring(frame, fps, beat.start_ms, cues, idx, 0.25);
+              const itemSpring = getCueItemSpring(frame, fps, beat.start_ms, cues, idx, 0.24);
               const isFocused = idx === activeIndex;
               const toneColor = toneColorForSurface(line.tone, theme.isLightSurface);
-              const rowScale = isFocused ? 1.02 : 0.99;
+              const rowGlyph = pickDomainGlyphKind(`${line.label} ${line.detail}`);
+              const tagText = cleanBadgeLabel(line.label, ["Alert", "Shield", "Summary"][idx % 3]);
 
               return (
                 <div
                   key={`${line.label}-${idx}`}
-                  className="flex items-center justify-between gap-3.5 rounded-2xl p-4"
+                  className="flex items-center justify-between gap-3 rounded-2xl p-4"
                   style={{
-                    opacity: interpolate(itemSpring, [0, 1], [0.25, 1]),
-                    transform: `translateY(${interpolate(itemSpring, [0, 1], [16, 0])}px) scale(${rowScale})`,
-                    backgroundColor: phoneTileBg,
+                    opacity: idx === 0 ? 1 : interpolate(itemSpring, [0, 1], [0.25, 1]),
+                    transform: `translateY(${idx === 0 ? 0 : interpolate(itemSpring, [0, 1], [16, 0])}px)`,
+                    backgroundColor: isFocused
+                      ? theme.isLightSurface
+                        ? `${toneColor}16`
+                        : `${toneColor}29`
+                      : phoneTileBg,
                     border: `${isFocused ? 2.5 : 1}px solid ${isFocused ? toneColor : theme.surfaceBorderHex}`,
                     boxShadow: isFocused
                       ? `0 12px 28px -12px ${toneColor}55`
@@ -219,20 +225,23 @@ export const MobileDeviceStage: React.FC<MobileDeviceStageProps> = ({
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-3.5">
                     <span
-                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl font-mono text-[16px] font-black"
+                      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl"
                       style={{
-                        backgroundColor: `${toneColor}20`,
-                        color: toneColor,
+                        backgroundColor: isFocused ? toneColor : `${toneColor}1E`,
                       }}
                     >
-                      0{idx + 1}
+                      <DomainVectorGlyph
+                        kind={rowGlyph}
+                        size={24}
+                        color={isFocused ? "#FFFFFF" : toneColor}
+                      />
                     </span>
                     <div className="min-w-0 flex-1">
                       <div
-                        className="truncate font-mono text-[14px] font-extrabold tracking-wider uppercase"
+                        className="truncate font-mono text-[13px] font-extrabold tracking-wider uppercase"
                         style={{ color: toneColor }}
                       >
-                        {line.label}
+                        {tagText}
                       </div>
                       <div
                         data-overflow-check="true"
@@ -261,26 +270,45 @@ export const MobileDeviceStage: React.FC<MobileDeviceStageProps> = ({
             })}
           </div>
 
-          {/* Bottom Phone Interactive Action Bar */}
+          {/* Lower Third Interactive Control Card (eliminates dead bottom phone space) */}
           <div
-            className="mt-4 flex items-center justify-between rounded-2xl px-4 py-3"
+            className="flex flex-col gap-3 rounded-2xl p-4"
             style={{
               backgroundColor: phoneTileBg,
               border: `1px solid ${theme.surfaceBorderHex}`,
             }}
           >
-            <span
-              className="truncate font-mono text-[15px] font-semibold"
-              style={{ color: theme.textMutedHex }}
-            >
-              {beat.screen.subtitle ?? beat.screen.command}
-            </span>
-            <span
-              className="shrink-0 rounded-lg px-3.5 py-1.5 text-[15px] font-extrabold"
-              style={{ backgroundColor: beat.accent_color, color: badgeInk }}
-            >
-              Explore
-            </span>
+            <div className="flex items-center justify-between gap-2">
+              <span
+                className="font-mono text-[13px] font-extrabold tracking-wider uppercase"
+                style={{ color: theme.textMutedHex }}
+              >
+                Live Protection
+              </span>
+              <InteractiveToggleSwitch
+                cueMs={toggleCueMs}
+                accentColor="#059669"
+                mutedBg={theme.surfaceBorderHex}
+                label={currentMs >= toggleCueMs ? "Active" : "Standby"}
+                textColor={currentMs >= toggleCueMs ? "#059669" : theme.textMutedHex}
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-3 border-t pt-3" style={{ borderColor: theme.surfaceBorderHex }}>
+              <div
+                data-overflow-check="true"
+                className="font-mono text-[15px] leading-snug font-bold"
+                style={{ color: theme.textPrimaryHex }}
+              >
+                {cleanFooter}
+              </div>
+              <span
+                className="shrink-0 rounded-lg px-4 py-2 text-[15px] font-extrabold"
+                style={{ backgroundColor: beat.accent_color, color: badgeInk }}
+              >
+                Start Free
+              </span>
+            </div>
           </div>
         </div>
 
